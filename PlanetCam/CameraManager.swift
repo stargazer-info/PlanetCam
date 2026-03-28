@@ -42,7 +42,6 @@ class CameraManager: NSObject {
 
     var isoValue: Float = 200         { didSet { scheduleApplyExposure() } }
     var shutterSpeed: Double = 1.0/500 { didSet { scheduleApplyExposure() } }
-    var isManualExposure = true         { didSet { scheduleApplyExposure() } }
 
     // MARK: ホワイトバランス
 
@@ -208,11 +207,10 @@ class CameraManager: NSObject {
 
     private func scheduleApplyExposure() {
         guard let device = videoDevice else { return }
-        let isManual = isManualExposure
         let iso      = min(max(isoValue, device.activeFormat.minISO), device.activeFormat.maxISO)
         let duration = CMTimeMakeWithSeconds(shutterSpeed, preferredTimescale: 1_000_000)
         Task { @CameraSessionActor [weak self] in
-            self?.doApplyExposure(device: device, iso: iso, duration: duration, isManual: isManual)
+            self?.doApplyExposure(device: device, iso: iso, duration: duration)
         }
     }
 
@@ -247,15 +245,11 @@ class CameraManager: NSObject {
     }
 
     @CameraSessionActor
-    private func doApplyExposure(device: AVCaptureDevice, iso: Float, duration: CMTime, isManual: Bool) {
+    private func doApplyExposure(device: AVCaptureDevice, iso: Float, duration: CMTime) {
         do {
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }
-            if isManual {
-                device.setExposureModeCustom(duration: duration, iso: iso, completionHandler: nil)
-            } else if device.isExposureModeSupported(.continuousAutoExposure) {
-                device.exposureMode = .continuousAutoExposure
-            }
+            device.setExposureModeCustom(duration: duration, iso: iso, completionHandler: nil)
         } catch {}
     }
 

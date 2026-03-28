@@ -5,27 +5,25 @@
 
 import SwiftUI
 
-/// ISO / シャッタースピード / フォーカスの手動コントロールパネル
+/// ISO / シャッタースピードの手動コントロールパネル
 struct ControlPanelView: View {
     @Bindable var camera: CameraManager
 
     var body: some View {
         VStack(spacing: 10) {
-            // ISO (ログスケール)
+            // ISO
             CameraSliderRow(
                 label: "ISO",
                 value: isoBinding,
                 displayValue: "\(Int(camera.isoValue))",
-                isManual: $camera.isManualExposure,
                 color: .yellow
             )
 
-            // シャッタースピード (ログスケール 1/4000s〜2s)
+            // シャッタースピード (約2倍刻み 1/4000s〜1/125s)
             CameraSliderRow(
                 label: "SS",
                 value: shutterBinding,
                 displayValue: camera.currentShutterText,
-                isManual: $camera.isManualExposure,
                 color: .orange
             )
 
@@ -89,38 +87,22 @@ struct CameraSliderRow: View {
     let label: String
     let value: Binding<Double>
     let displayValue: String
-    let isManual: Binding<Bool>
     let color: Color
 
     var body: some View {
         HStack(spacing: 8) {
             Text(label)
                 .font(.system(.caption, design: .monospaced, weight: .semibold))
-                .foregroundStyle(isManual.wrappedValue ? color : .gray)
+                .foregroundStyle(color)
                 .frame(width: 50, alignment: .leading)
 
             Slider(value: value)
-                .tint(isManual.wrappedValue ? color : .gray)
-                .disabled(!isManual.wrappedValue)
+                .tint(color)
 
             Text(displayValue)
                 .font(.system(.caption, design: .monospaced))
                 .foregroundStyle(.white)
                 .frame(width: 58, alignment: .trailing)
-
-            Button {
-                isManual.wrappedValue.toggle()
-            } label: {
-                Text(isManual.wrappedValue ? "手動" : "自動")
-                    .font(.system(.caption2, weight: .medium))
-                    .foregroundStyle(isManual.wrappedValue ? color : .gray)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(
-                        (isManual.wrappedValue ? color : Color.gray).opacity(0.2)
-                    )
-                    .clipShape(Capsule())
-            }
         }
     }
 }

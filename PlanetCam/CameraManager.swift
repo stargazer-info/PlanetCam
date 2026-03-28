@@ -153,6 +153,10 @@ class CameraManager: NSObject {
             sess.addOutput(movieOut)
             if let conn = movieOut.connection(with: .video) {
                 conn.preferredVideoStabilizationMode = .off
+                // 赤道儀追尾中のデバイス回転で映像向きが変わらないようランドスケープに固定
+                if conn.isVideoRotationAngleSupported(0) {
+                    conn.videoRotationAngle = 0
+                }
                 if movieOut.availableVideoCodecTypes.contains(.h264) {
                     movieOut.setOutputSettings(
                         [AVVideoCodecKey: AVVideoCodecType.h264],

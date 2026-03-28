@@ -10,7 +10,7 @@ struct ControlPanelView: View {
     @Bindable var camera: CameraManager
 
     var body: some View {
-        VStack(spacing: 10) {
+        HStack(spacing: 24) {
             // ISO
             CameraSliderRow(
                 label: "ISO",
@@ -26,11 +26,9 @@ struct ControlPanelView: View {
                 displayValue: camera.currentShutterText,
                 color: .orange
             )
-
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(.black.opacity(0.65))
+        .padding(.vertical, 10)
     }
 
     // MARK: - ISO ステップバインディング（100, 200, 400, 800, ... 倍数ステップ）

@@ -30,11 +30,6 @@ struct ContentView: View {
 
                 Spacer()
 
-                if showControls {
-                    ControlPanelView(camera: camera)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-
                 bottomBar
             }
 
@@ -143,16 +138,22 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Bottom bar
+    // MARK: - Bottom bar（ランドスケープ: スライダー + 録画ボタンを1行に）
 
     private var bottomBar: some View {
-        HStack {
-            Spacer()
+        HStack(spacing: 16) {
+            if showControls {
+                ControlPanelView(camera: camera)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                Spacer()
+            }
             recordButton
-            Spacer()
+                .padding(.trailing, 8)
         }
-        .padding(.vertical, 20)
-        .background(.black.opacity(0.4))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.black.opacity(0.65))
     }
 
     private var recordButton: some View {

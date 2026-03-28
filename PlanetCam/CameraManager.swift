@@ -44,11 +44,6 @@ class CameraManager: NSObject {
     var shutterSpeed: Double = 1.0/500 { didSet { scheduleApplyExposure() } }
     var isManualExposure = true         { didSet { scheduleApplyExposure() } }
 
-    // MARK: フォーカス
-
-    var lensPosition: Float = 0.9     { didSet { scheduleApplyFocus() } }
-    var isManualFocus = true            { didSet { scheduleApplyFocus() } }
-
     // MARK: ホワイトバランス
 
     var colorTemperature: Float = 5500 { didSet { scheduleApplyWhiteBalance() } }
@@ -164,14 +159,16 @@ class CameraManager: NSObject {
         // ③ startRunning — commitConfiguration の後
         sess.startRunning()
 
-        // ④ @MainActor の状態を更新
+        // ④ フォーカスを無限遠に固定（コリメート法ではlensPosition=1.0が正しい）
+        doLockFocusAtInfinity(device: device)
+
+        // ⑤ @MainActor の状態を更新
         await MainActor.run { [weak self] in
             guard let self else { return }
             videoDevice  = device
             videoInput   = input
             isSessionRunning = true
             // 初期設定を適用
-            scheduleApplyFocus()
             scheduleApplyExposure()
             scheduleApplyWhiteBalance()
         }
@@ -207,15 +204,6 @@ class CameraManager: NSObject {
 
     // MARK: - @MainActor: 設定変更スケジュール（didSet から呼ぶ）
 
-    private func scheduleApplyFocus() {
-        guard let device = videoDevice else { return }
-        let position = lensPosition
-        let isManual = isManualFocus
-        Task { @CameraSessionActor [weak self] in
-            self?.doApplyFocus(device: device, position: position, isManual: isManual)
-        }
-    }
-
     private func scheduleApplyExposure() {
         guard let device = videoDevice else { return }
         let isManual = isManualExposure
@@ -246,14 +234,12 @@ class CameraManager: NSObject {
     // MARK: - CameraSessionActor: 設定適用
 
     @CameraSessionActor
-    private func doApplyFocus(device: AVCaptureDevice, position: Float, isManual: Bool) {
+    private func doLockFocusAtInfinity(device: AVCaptureDevice) {
         do {
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }
-            if isManual && device.isFocusModeSupported(.locked) {
-                device.setFocusModeLocked(lensPosition: position, completionHandler: nil)
-            } else if device.isFocusModeSupported(.continuousAutoFocus) {
-                device.focusMode = .continuousAutoFocus
+            if device.isFocusModeSupported(.locked) {
+                device.setFocusModeLocked(lensPosition: 1.0, completionHandler: nil)
             }
         } catch {}
     }

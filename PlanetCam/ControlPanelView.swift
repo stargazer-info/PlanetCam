@@ -29,17 +29,6 @@ struct ControlPanelView: View {
                 color: .orange
             )
 
-            // フォーカス (リニア 0.0〜1.0、望遠鏡は通常 0.8〜1.0 付近)
-            CameraSliderRow(
-                label: "FOCUS",
-                value: Binding(
-                    get: { Double(camera.lensPosition) },
-                    set: { camera.lensPosition = Float($0) }
-                ),
-                displayValue: String(format: "%.2f", camera.lensPosition),
-                isManual: $camera.isManualFocus,
-                color: .cyan
-            )
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)

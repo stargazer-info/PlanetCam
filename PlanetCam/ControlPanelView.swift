@@ -62,20 +62,22 @@ struct ControlPanelView: View {
         )
     }
 
-    // MARK: - Shutter speed log-scale binding (1/4000s〜2s)
+    // MARK: - Shutter speed step binding (1/4000s〜1/125s、約2倍刻み)
 
-    private let ssLogMin = log(1.0 / 4000.0)
-    private let ssLogMax = log(2.0)
+    private let ssSteps: [Double] = [1/4000.0, 1/2000.0, 1/1000.0, 1/500.0, 1/250.0, 1/125.0]
 
     private var shutterBinding: Binding<Double> {
-        Binding(
+        let steps = ssSteps
+        return Binding(
             get: {
-                let logSS = log(camera.shutterSpeed.clamped(to: (1.0/4000.0)...2.0))
-                return ((logSS - ssLogMin) / (ssLogMax - ssLogMin)).clamped(to: 0...1)
+                let nearest = steps.enumerated()
+                    .min { abs($0.element - camera.shutterSpeed) < abs($1.element - camera.shutterSpeed) }
+                return Double(nearest?.offset ?? 0) / Double(steps.count - 1)
             },
             set: { v in
-                let ss = exp(ssLogMin + v.clamped(to: 0...1) * (ssLogMax - ssLogMin))
-                camera.shutterSpeed = ss
+                let idx = Int((v * Double(steps.count - 1)).rounded())
+                    .clamped(to: 0...(steps.count - 1))
+                camera.shutterSpeed = steps[idx]
             }
         )
     }

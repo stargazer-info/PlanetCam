@@ -257,7 +257,8 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "望遠鏡での惑星撮影にカメラを使用します";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "動画録画時に音声を含めるためマイクを使用します";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "動画録画時の音声収録および音声コマンド認識にマイクを使用します";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "「スタート」「ストップ」の音声コマンドで録画を操作するために使用します";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "撮影した惑星動画・画像をフォトライブラリに保存します";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -292,7 +293,8 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "望遠鏡での惑星撮影にカメラを使用します";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "動画録画時に音声を含めるためマイクを使用します";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "動画録画時の音声収録および音声コマンド認識にマイクを使用します";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "「スタート」「ストップ」の音声コマンドで録画を操作するために使用します";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "撮影した惑星動画・画像をフォトライブラリに保存します";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;

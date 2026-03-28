@@ -8,6 +8,7 @@ import UIKit
 
 struct ContentView: View {
     @State private var camera = CameraManager()
+    @State private var voice = VoiceCommandManager()
     @State private var showControls = true
     @State private var baseZoom: CGFloat = 1.0
 
@@ -42,6 +43,11 @@ struct ContentView: View {
                 recIndicator
             }
 
+            // 音声コマンド待機インジケーター
+            if voice.isListening {
+                voiceIndicator
+            }
+
             // 権限エラー
             if let msg = camera.errorMessage {
                 permissionErrorOverlay(message: msg)
@@ -56,6 +62,17 @@ struct ContentView: View {
         }
         .onAppear {
             camera.requestPermissionAndSetup()
+            voice.onCommand = { [weak camera] cmd in
+                guard let camera else { return }
+                switch cmd {
+                case .start: if !camera.isRecording { camera.toggleRecording() }
+                case .stop:  if  camera.isRecording { camera.toggleRecording() }
+                }
+            }
+            camera.audioBufferHandler = { [weak voice] buffer in
+                voice?.append(buffer)
+            }
+            voice.requestPermission()
         }
     }
 
@@ -182,6 +199,28 @@ struct ContentView: View {
             Spacer()
         }
         .padding(.top, 64)
+        .allowsHitTesting(false)
+    }
+
+    // MARK: - Voice indicator
+
+    private var voiceIndicator: some View {
+        VStack {
+            Spacer()
+            HStack(spacing: 5) {
+                Image(systemName: "mic.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.green)
+                Text("音声待機中")
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(.white)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(.black.opacity(0.65))
+            .clipShape(Capsule())
+            .padding(.bottom, 8)
+        }
         .allowsHitTesting(false)
     }
 

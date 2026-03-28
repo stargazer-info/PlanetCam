@@ -27,6 +27,10 @@ class CameraManager: NSObject {
     nonisolated(unsafe) let session = AVCaptureSession()
     nonisolated(unsafe) private let photoOutput = AVCapturePhotoOutput()
     nonisolated(unsafe) private let movieOutput = AVCaptureMovieFileOutput()
+    nonisolated(unsafe) private let audioDataOutput = AVCaptureAudioDataOutput()
+
+    /// 音声バッファを受け取るハンドラ（VoiceCommandManager が設定する）
+    nonisolated(unsafe) var audioBufferHandler: ((CMSampleBuffer) -> Void)?
 
     // MARK: @MainActor 状態
 
@@ -128,6 +132,13 @@ class CameraManager: NSObject {
 
         sess.addInput(input)
 
+        // マイク入力（動画音声 + 音声コマンド認識用）
+        if let micDevice = AVCaptureDevice.default(for: .audio),
+           let micInput = try? AVCaptureDeviceInput(device: micDevice),
+           sess.canAddInput(micInput) {
+            sess.addInput(micInput)
+        }
+
         // 写真出力
         if sess.canAddOutput(photoOut) {
             sess.addOutput(photoOut)
@@ -149,6 +160,19 @@ class CameraManager: NSObject {
                     )
                 }
             }
+            // 音声は不要（惑星撮影では周囲音が入るだけ）
+            if let audioConn = movieOut.connection(with: .audio) {
+                audioConn.isEnabled = false
+            }
+        }
+
+        // 音声データ出力（音声コマンド認識用、movieOutput と共存可能）
+        if sess.canAddOutput(audioDataOutput) {
+            sess.addOutput(audioDataOutput)
+            audioDataOutput.setSampleBufferDelegate(
+                self,
+                queue: DispatchQueue(label: "com.planetcam.audiodata", qos: .userInteractive)
+            )
         }
 
         // ① commitConfiguration — startRunning より必ず先
@@ -363,5 +387,17 @@ extension CameraManager: AVCaptureFileOutputRecordingDelegate {
                 PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: outputFileURL)
             }
         }
+    }
+}
+
+// MARK: - AVCaptureAudioDataOutputSampleBufferDelegate
+
+extension CameraManager: AVCaptureAudioDataOutputSampleBufferDelegate {
+    nonisolated func captureOutput(
+        _ output: AVCaptureOutput,
+        didOutput sampleBuffer: CMSampleBuffer,
+        from connection: AVCaptureConnection
+    ) {
+        audioBufferHandler?(sampleBuffer)
     }
 }

@@ -132,7 +132,9 @@ class CameraManager: NSObject {
         // 写真出力
         if sess.canAddOutput(photoOut) {
             sess.addOutput(photoOut)
-            photoOut.isHighResolutionCaptureEnabled = true
+            if let dimensions = device.activeFormat.supportedMaxPhotoDimensions.first {
+                photoOut.maxPhotoDimensions = dimensions
+            }
             photoOut.maxPhotoQualityPrioritization = .quality
         }
 

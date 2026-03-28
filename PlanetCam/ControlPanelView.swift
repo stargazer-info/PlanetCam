@@ -46,21 +46,29 @@ struct ControlPanelView: View {
         .background(.black.opacity(0.65))
     }
 
-    // MARK: - ISO log-scale binding
+    // MARK: - ISO ステップバインディング（100, 200, 400, 800, ... 倍数ステップ）
+
+    private let isoSteps: [Float] = [100, 200, 400, 800, 1600, 3200, 6400]
+
+    /// デバイスの ISO 範囲内に収まるステップのみ返す
+    private var availableISOSteps: [Float] {
+        isoSteps.filter { $0 >= camera.isoRange.lowerBound && $0 <= camera.isoRange.upperBound }
+    }
 
     private var isoBinding: Binding<Double> {
-        let minISO = Double(camera.isoRange.lowerBound)
-        let maxISO = Double(camera.isoRange.upperBound)
-        let logMin = log(minISO)
-        let logMax = log(maxISO)
+        let steps = availableISOSteps
+        guard steps.count > 1 else { return .constant(0) }
         return Binding(
             get: {
-                let logVal = log(Double(camera.isoValue).clamped(to: minISO...maxISO))
-                return (logVal - logMin) / (logMax - logMin)
+                // 現在値に最も近いステップのインデックスを正規化して返す
+                let nearest = steps.enumerated()
+                    .min { abs($0.element - camera.isoValue) < abs($1.element - camera.isoValue) }
+                return Double(nearest?.offset ?? 0) / Double(steps.count - 1)
             },
             set: { v in
-                let iso = exp(logMin + v.clamped(to: 0...1) * (logMax - logMin))
-                camera.isoValue = Float(iso)
+                let idx = Int((v * Double(steps.count - 1)).rounded())
+                    .clamped(to: 0...(steps.count - 1))
+                camera.isoValue = steps[idx]
             }
         )
     }

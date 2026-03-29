@@ -56,7 +56,8 @@ class CameraManager: NSObject {
 
     var zoomFactor: CGFloat = 1.0     { didSet { scheduleApplyZoom() } }
 
-    private var recordingTimer: Timer?
+    var targetDuration: Double = 120
+    private var recordingTask: Task<Void, Never>?
 
     // MARK: - Computed
 
@@ -75,8 +76,11 @@ class CameraManager: NSObject {
         return "1/\(Int((1.0 / shutterSpeed).rounded()))s"
     }
 
-    var recordingDurationText: String {
-        String(format: "%02d:%02d", Int(recordingDuration) / 60, Int(recordingDuration) % 60)
+    var remainingDurationText: String {
+        let remaining = max(0, targetDuration - recordingDuration)
+        let m = Int(remaining) / 60
+        let s = Int(remaining) % 60
+        return m > 0 ? String(format: "%d:%02d", m, s) : "\(Int(remaining))s"
     }
 
     // MARK: - Setup
@@ -321,8 +325,8 @@ class CameraManager: NSObject {
             Task { @CameraSessionActor [weak self] in
                 self?.movieOutput.stopRecording()
             }
-            recordingTimer?.invalidate()
-            recordingTimer = nil
+            recordingTask?.cancel()
+            recordingTask = nil
             // isRecording → false はデリゲートコールバックで行う
         } else {
             let url = FileManager.default.temporaryDirectory
@@ -333,8 +337,20 @@ class CameraManager: NSObject {
             }
             isRecording = true
             recordingDuration = 0
-            recordingTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-                self?.recordingDuration += 1
+            recordingTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                let ticks = AsyncStream<Void>(unfolding: {
+                    try? await Task.sleep(for: .seconds(1))
+                    return Task.isCancelled ? nil : ()
+                })
+                for await _ in ticks {
+                    guard isRecording else { return }
+                    recordingDuration += 1
+                    if recordingDuration >= targetDuration {
+                        toggleRecording()
+                        return
+                    }
+                }
             }
         }
     }
@@ -375,8 +391,8 @@ extension CameraManager: AVCaptureFileOutputRecordingDelegate {
     ) {
         Task { @MainActor [weak self] in
             self?.isRecording = false
-            self?.recordingTimer?.invalidate()
-            self?.recordingTimer = nil
+            self?.recordingTask?.cancel()
+            self?.recordingTask = nil
             self?.recordingDuration = 0
         }
         guard error == nil else { return }

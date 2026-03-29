@@ -26,6 +26,7 @@ struct ControlPanelView: View {
                 displayValue: camera.currentShutterText,
                 color: .orange
             )
+
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)

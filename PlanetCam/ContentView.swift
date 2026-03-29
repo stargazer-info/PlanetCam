@@ -71,7 +71,7 @@ struct ContentView: View {
     // MARK: - Top bar
 
     private var topBar: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 12) {
             Spacer()
 
             // ズームコントロール
@@ -98,11 +98,50 @@ struct ContentView: View {
             .clipShape(Capsule())
 
             Spacer()
+
+            // 録画時間
+            CameraSliderRow(
+                label: "REC",
+                value: durationBinding,
+                displayValue: durationLabel(camera.targetDuration),
+                color: .red
+            )
+            .frame(width: 200)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.black.opacity(0.45))
+            .clipShape(Capsule())
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 8)
         .background(.black.opacity(0.4))
+    }
+
+    // MARK: - REC duration binding
+
+    private let durationSteps: [Double] = [30, 60, 90, 120, 180, 300]
+
+    private func durationLabel(_ secs: Double) -> String {
+        let m = Int(secs) / 60
+        let s = Int(secs) % 60
+        return s == 0 ? "\(m):00" : "\(Int(secs))s"
+    }
+
+    private var durationBinding: Binding<Double> {
+        let steps = durationSteps
+        return Binding(
+            get: {
+                let nearest = steps.enumerated()
+                    .min { abs($0.element - camera.targetDuration) < abs($1.element - camera.targetDuration) }
+                return Double(nearest?.offset ?? 0) / Double(steps.count - 1)
+            },
+            set: { v in
+                let idx = Int((v * Double(steps.count - 1)).rounded())
+                    .clamped(to: 0...(steps.count - 1))
+                camera.targetDuration = steps[idx]
+            }
+        )
     }
 
     private func zoomButton(icon: String, action: @escaping () -> Void) -> some View {
@@ -164,7 +203,7 @@ struct ContentView: View {
                     .fill(.red)
                     .frame(width: 8, height: 8)
                     .opacity(0.9)
-                Text("REC \(camera.recordingDurationText)")
+                Text("REC \(camera.remainingDurationText)")
                     .font(.system(.caption, design: .monospaced, weight: .semibold))
                     .foregroundStyle(.white)
             }

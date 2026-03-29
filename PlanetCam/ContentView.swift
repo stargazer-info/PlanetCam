@@ -21,9 +21,6 @@ struct ContentView: View {
                 .ignoresSafeArea()
                 .gesture(pinchGesture)
 
-            // グリッド・クロスヘアオーバーレイ
-            OverlayView(showGrid: camera.showGrid, showCrosshair: camera.showCrosshair)
-
             // UI レイヤー
             VStack(spacing: 0) {
                 topBar
@@ -75,12 +72,6 @@ struct ContentView: View {
 
     private var topBar: some View {
         HStack(spacing: 0) {
-            // グリッドトグル
-            overlayToggleButton(
-                icon: camera.showGrid ? "grid" : "square.dashed",
-                action: { camera.showGrid.toggle() }
-            )
-
             Spacer()
 
             // ズームコントロール
@@ -107,26 +98,11 @@ struct ContentView: View {
             .clipShape(Capsule())
 
             Spacer()
-
-            // クロスヘアトグル
-            overlayToggleButton(
-                icon: camera.showCrosshair ? "plus.circle.fill" : "plus.circle",
-                action: { camera.showCrosshair.toggle() }
-            )
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 8)
         .background(.black.opacity(0.4))
-    }
-
-    private func overlayToggleButton(icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.title2)
-                .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-        }
     }
 
     private func zoomButton(icon: String, action: @escaping () -> Void) -> some View {

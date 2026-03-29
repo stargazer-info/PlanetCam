@@ -56,11 +56,6 @@ class CameraManager: NSObject {
 
     var zoomFactor: CGFloat = 1.0     { didSet { scheduleApplyZoom() } }
 
-    // MARK: オーバーレイ
-
-    var showGrid = true
-    var showCrosshair = true
-
     private var recordingTimer: Timer?
 
     // MARK: - Computed

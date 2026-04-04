@@ -53,6 +53,7 @@ struct ContentView: View {
             }
         }
         .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
             camera.requestPermissionAndSetup()
             voice.onCommand = { [weak camera] cmd in
                 guard let camera else { return }

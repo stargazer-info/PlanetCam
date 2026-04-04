@@ -107,7 +107,7 @@ struct ContentView: View {
                 displayValue: durationLabel(camera.targetDuration),
                 color: .red
             )
-            .frame(width: 200)
+            .frame(width: 300)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(.black.opacity(0.45))

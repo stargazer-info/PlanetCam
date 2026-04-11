@@ -70,10 +70,25 @@ final class SERWriter {
     }
 
     /// フレームを SER 形式で書き込む。
+    /// roi を指定するとその矩形領域だけをクロップして書き込む（ズームROI録画用）。
     /// captureOutput コールバック（バックグラウンドキュー）から呼ぶこと。
-    func writeFrame(_ pixelBuffer: CVPixelBuffer, presentationTime: CMTime) {
-        let w = CVPixelBufferGetWidth(pixelBuffer)
-        let h = CVPixelBufferGetHeight(pixelBuffer)
+    func writeFrame(_ pixelBuffer: CVPixelBuffer, presentationTime: CMTime, roi: CGRect? = nil) {
+        let fullW = CVPixelBufferGetWidth(pixelBuffer)
+        let fullH = CVPixelBufferGetHeight(pixelBuffer)
+
+        // ROI のピクセル座標（roi 未指定時はフレーム全体）
+        let startX: Int
+        let startY: Int
+        let w: Int
+        let h: Int
+        if let roi {
+            startX = Int(roi.origin.x)
+            startY = Int(roi.origin.y)
+            w      = Int(roi.width)
+            h      = Int(roi.height)
+        } else {
+            startX = 0; startY = 0; w = fullW; h = fullH
+        }
 
         // 初回フレームでヘッダーを書き込み、変換バッファを確保
         if !headerWritten {
@@ -82,14 +97,14 @@ final class SERWriter {
             let needed = w * h * 3
             bgrBuffer = UnsafeMutablePointer<UInt8>.allocate(capacity: needed)
             bgrBufferSize = needed
-            timestamps.reserveCapacity(3_600) // 30fps × 120s 分
+            timestamps.reserveCapacity(3_600) // 60fps × 60s 分
             fileHandle?.write(makeHeader(startDate: Date()))
             headerWritten = true
         }
 
         guard let fh = fileHandle, let buf = bgrBuffer else { return }
 
-        // BGRA ピクセルバッファを BGR に変換
+        // BGRA ピクセルバッファを BGR に変換（ROI 範囲のみ）
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
 
@@ -99,7 +114,7 @@ final class SERWriter {
 
         var dst = buf
         for row in 0..<h {
-            let rowSrc = src.advanced(by: row * bytesPerRow)
+            let rowSrc = src.advanced(by: (startY + row) * bytesPerRow + startX * 4)
             for col in 0..<w {
                 let px = rowSrc.advanced(by: col * 4)
                 dst[0] = px[0] // B

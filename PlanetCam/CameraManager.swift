@@ -307,10 +307,12 @@ class CameraManager: NSObject {
 
     @CameraSessionActor
     private func doApplyZoom(device: AVCaptureDevice, factor: CGFloat) {
+        // ズームはソフトウェア（プレビューレイヤー変換 + SER ROIクロップ）で行う
+        // デバイスの videoZoomFactor は常に 1.0 に固定し、フルセンサー出力を取得する
         do {
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }
-            device.videoZoomFactor = factor
+            device.videoZoomFactor = 1.0
         } catch {}
     }
 
@@ -389,7 +391,20 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate,
                   let writer = serWriter,
                   let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
             let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-            writer.writeFrame(pixelBuffer, presentationTime: pts)
+
+            // ズーム倍率に応じた中央 ROI を計算（1.0x 時は nil = フレーム全体）
+            let z = zoomFactor
+            let roi: CGRect? = z > 1.01 ? {
+                let fw = CGFloat(CVPixelBufferGetWidth(pixelBuffer))
+                let fh = CGFloat(CVPixelBufferGetHeight(pixelBuffer))
+                let roiW = (fw / z).rounded()
+                let roiH = (fh / z).rounded()
+                let originX = ((fw - roiW) / 2).rounded()
+                let originY = ((fh - roiH) / 2).rounded()
+                return CGRect(x: originX, y: originY, width: roiW, height: roiH)
+            }() : nil
+
+            writer.writeFrame(pixelBuffer, presentationTime: pts, roi: roi)
         } else {
             // 音声コマンド認識へ転送
             audioBufferHandler?(sampleBuffer)

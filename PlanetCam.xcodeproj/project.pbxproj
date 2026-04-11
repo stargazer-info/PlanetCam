@@ -10,9 +10,22 @@
 		08BD6E192F77B07F006ED0E1 /* PlanetCam.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PlanetCam.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		08BD6E2B2F77B081006ED0E1 = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 08BD6E182F77B07F006ED0E1 /* PlanetCam */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		08BD6E1B2F77B07F006ED0E1 /* PlanetCam */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				08BD6E2B2F77B081006ED0E1,
+			);
 			path = PlanetCam;
 			sourceTree = "<group>";
 		};
@@ -255,18 +268,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = LTC332GLSD;
 				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSCameraUsageDescription = "望遠鏡での惑星撮影にカメラを使用します";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "動画録画時の音声収録および音声コマンド認識にマイクを使用します";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "撮影した惑星動画・画像をフォトライブラリに保存します";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "「スタート」「ストップ」の音声コマンドで録画を操作するために使用します";
-				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UIFileSharingEnabled = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_FILE = PlanetCam/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -293,18 +295,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = LTC332GLSD;
 				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSCameraUsageDescription = "望遠鏡での惑星撮影にカメラを使用します";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "動画録画時の音声収録および音声コマンド認識にマイクを使用します";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "撮影した惑星動画・画像をフォトライブラリに保存します";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "「スタート」「ストップ」の音声コマンドで録画を操作するために使用します";
-				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UIFileSharingEnabled = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_FILE = PlanetCam/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

@@ -11,6 +11,7 @@ struct ContentView: View {
     @State private var voice = VoiceCommandManager()
     @State private var showControls = true
     @State private var baseZoom: CGFloat = 1.0
+    @State private var showLibrary = false
 
     var body: some View {
         ZStack {
@@ -40,6 +41,11 @@ struct ContentView: View {
                 voiceIndicator
             }
 
+            // 保存完了バナー
+            if let name = camera.lastSERFileName {
+                savedBanner(name: name)
+            }
+
             // 権限エラー
             if let msg = camera.errorMessage {
                 permissionErrorOverlay(message: msg)
@@ -47,6 +53,16 @@ struct ContentView: View {
         }
         .preferredColorScheme(.dark)
         .statusBarHidden(true)
+        .sheet(isPresented: $showLibrary) {
+            SERLibraryView()
+        }
+        .onChange(of: camera.lastSERFileName) { _, name in
+            guard name != nil else { return }
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                camera.lastSERFileName = nil
+            }
+        }
         .onTapGesture(count: 2) {
             withAnimation(.easeInOut(duration: 0.2)) {
                 showControls.toggle()
@@ -73,6 +89,19 @@ struct ContentView: View {
 
     private var topBar: some View {
         HStack(spacing: 12) {
+            // ライブラリボタン（録画中は非表示）
+            if !camera.isRecording {
+                Button {
+                    showLibrary = true
+                } label: {
+                    Image(systemName: "film.stack")
+                        .font(.title3)
+                        .foregroundStyle(.white)
+                        .frame(width: 36, height: 36)
+                }
+                .padding(.leading, 4)
+            }
+
             Spacer()
 
             // ズームコントロール
@@ -239,6 +268,30 @@ struct ContentView: View {
             .padding(.bottom, 8)
         }
         .allowsHitTesting(false)
+    }
+
+    // MARK: - Saved banner
+
+    private func savedBanner(name: String) -> some View {
+        VStack {
+            Spacer()
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Text("保存完了: \(name)")
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.black.opacity(0.75))
+            .clipShape(Capsule())
+            .padding(.bottom, 24)
+        }
+        .allowsHitTesting(false)
+        .transition(.opacity)
     }
 
     // MARK: - Permission error overlay

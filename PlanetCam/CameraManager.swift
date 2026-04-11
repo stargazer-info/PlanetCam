@@ -4,8 +4,8 @@
 //
 
 import AVFoundation
-import SwiftUI
 import Photos
+import SwiftUI
 
 // MARK: - CameraSessionActor
 
@@ -23,11 +23,18 @@ actor CameraSessionActor {
 class CameraManager: NSObject {
 
     // AVFoundation オブジェクトは初期化後に参照が変わらない。
-    // @MainActor クラスだが CameraSessionActor からも触るため nonisolated(unsafe) で宣言。
+    // @MainActor クラスだが CameraSessionActor / videoQueue からも触るため nonisolated(unsafe) で宣言。
     nonisolated(unsafe) let session = AVCaptureSession()
     nonisolated(unsafe) private let photoOutput = AVCapturePhotoOutput()
-    nonisolated(unsafe) private let movieOutput = AVCaptureMovieFileOutput()
+    nonisolated(unsafe) private let videoDataOutput = AVCaptureVideoDataOutput()
     nonisolated(unsafe) private let audioDataOutput = AVCaptureAudioDataOutput()
+
+    /// SER 録画用（videoQueue 上でアクセス）
+    nonisolated(unsafe) private var serWriter: SERWriter?
+    nonisolated(unsafe) private var isCapturingToSER = false
+
+    /// ビデオフレーム処理用シリアルキュー
+    private let videoQueue = DispatchQueue(label: "com.planetcam.videodata", qos: .userInitiated)
 
     /// 音声バッファを受け取るハンドラ（VoiceCommandManager が設定する）
     nonisolated(unsafe) var audioBufferHandler: ((CMSampleBuffer) -> Void)?
@@ -41,6 +48,9 @@ class CameraManager: NSObject {
     var recordingDuration: Double = 0
     var capturedCount = 0
     var errorMessage: String?
+
+    /// 録画完了後に表示するファイル名（3秒後に ContentView 側でクリア）
+    var lastSERFileName: String?
 
     // MARK: 露出
 
@@ -56,7 +66,7 @@ class CameraManager: NSObject {
 
     var zoomFactor: CGFloat = 1.0     { didSet { scheduleApplyZoom() } }
 
-    var targetDuration: Double = 120
+    var targetDuration: Double = 30
     private var recordingTask: Task<Void, Never>?
 
     // MARK: - Computed
@@ -114,9 +124,10 @@ class CameraManager: NSObject {
     /// ポイント: commitConfiguration() を明示的に呼んでから startRunning() を実行する。
     @CameraSessionActor
     private func doConfigureSession() async {
-        let sess     = session
-        let photoOut = photoOutput
-        let movieOut = movieOutput
+        let sess      = session
+        let photoOut  = photoOutput
+        let videoOut  = videoDataOutput
+        let audioOut  = audioDataOutput
 
         sess.beginConfiguration()
 
@@ -125,13 +136,13 @@ class CameraManager: NSObject {
             let input  = try? AVCaptureDeviceInput(device: device),
             sess.canAddInput(input)
         else {
-            sess.commitConfiguration()   // begin と commit は必ず対応させる
+            sess.commitConfiguration()
             return
         }
 
         sess.addInput(input)
 
-        // マイク入力（動画音声 + 音声コマンド認識用）
+        // マイク入力（音声コマンド認識用）
         if let micDevice = AVCaptureDevice.default(for: .audio),
            let micInput = try? AVCaptureDeviceInput(device: micDevice),
            sess.canAddInput(micInput) {
@@ -147,32 +158,28 @@ class CameraManager: NSObject {
             photoOut.maxPhotoQualityPrioritization = .quality
         }
 
-        // 動画出力: H.264 + OIS 無効（望遠鏡マウントと干渉するため）
-        if sess.canAddOutput(movieOut) {
-            sess.addOutput(movieOut)
-            if let conn = movieOut.connection(with: .video) {
-                conn.preferredVideoStabilizationMode = .off
+        // 動画データ出力: BGRA ピクセル、OIS無効（望遠鏡マウントと干渉するため）
+        if sess.canAddOutput(videoOut) {
+            videoOut.videoSettings = [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+            ]
+            videoOut.alwaysDiscardsLateVideoFrames = true
+            sess.addOutput(videoOut)
+
+            if let conn = videoOut.connection(with: .video) {
                 // 赤道儀追尾中のデバイス回転で映像向きが変わらないようランドスケープに固定
                 if conn.isVideoRotationAngleSupported(0) {
                     conn.videoRotationAngle = 0
                 }
-                if movieOut.availableVideoCodecTypes.contains(.h264) {
-                    movieOut.setOutputSettings(
-                        [AVVideoCodecKey: AVVideoCodecType.h264],
-                        for: conn
-                    )
-                }
             }
-            // 音声は不要（惑星撮影では周囲音が入るだけ）
-            if let audioConn = movieOut.connection(with: .audio) {
-                audioConn.isEnabled = false
-            }
+
+            videoOut.setSampleBufferDelegate(self, queue: videoQueue)
         }
 
-        // 音声データ出力（音声コマンド認識用、movieOutput と共存可能）
-        if sess.canAddOutput(audioDataOutput) {
-            sess.addOutput(audioDataOutput)
-            audioDataOutput.setSampleBufferDelegate(
+        // 音声データ出力（音声コマンド認識用）
+        if sess.canAddOutput(audioOut) {
+            sess.addOutput(audioOut)
+            audioOut.setSampleBufferDelegate(
                 self,
                 queue: DispatchQueue(label: "com.planetcam.audiodata", qos: .userInteractive)
             )
@@ -181,37 +188,36 @@ class CameraManager: NSObject {
         // ① commitConfiguration — startRunning より必ず先
         sess.commitConfiguration()
 
-        // ② 60fps フォーマット設定（セッション設定ブロック外で lockForConfiguration を使う）
-        Self.configure60fps(for: device)
+        // ② 30fps フォーマット設定（セッション設定ブロック外で lockForConfiguration を使う）
+        Self.configure30fps(for: device)
 
         // ③ startRunning — commitConfiguration の後
         sess.startRunning()
 
-        // ④ フォーカスを無限遠に固定（コリメート法ではlensPosition=1.0が正しい）
+        // ④ フォーカスを無限遠に固定（コリメート法では lensPosition=1.0 が正しい）
         doLockFocusAtInfinity(device: device)
 
         // ⑤ @MainActor の状態を更新
         await MainActor.run { [weak self] in
             guard let self else { return }
-            videoDevice  = device
-            videoInput   = input
+            videoDevice      = device
+            videoInput       = input
             isSessionRunning = true
-            // 初期設定を適用
             scheduleApplyExposure()
             scheduleApplyWhiteBalance()
         }
     }
 
-    /// 1080p/60fps の最適フォーマットを選択する。
+    /// 1080p/30fps の最適フォーマットを選択する。
     /// session の begin/commit ブロック外から lockForConfiguration で呼ぶ。
-    nonisolated private static func configure60fps(for device: AVCaptureDevice) {
+    nonisolated private static func configure30fps(for device: AVCaptureDevice) {
         var bestFormat: AVCaptureDevice.Format?
         var bestFPS: Double = 0
 
         for fmt in device.formats {
             let dims = CMVideoFormatDescriptionGetDimensions(fmt.formatDescription)
             guard dims.width == 1920, dims.height == 1080 else { continue }
-            for range in fmt.videoSupportedFrameRateRanges where range.maxFrameRate >= 60 {
+            for range in fmt.videoSupportedFrameRateRanges where range.maxFrameRate >= 30 {
                 if range.maxFrameRate > bestFPS {
                     bestFPS = range.maxFrameRate
                     bestFormat = fmt
@@ -223,7 +229,7 @@ class CameraManager: NSObject {
         do {
             try device.lockForConfiguration()
             device.activeFormat = format
-            let t = CMTimeMake(value: 1, timescale: 60)
+            let t = CMTimeMake(value: 1, timescale: 30)
             device.activeVideoMinFrameDuration = t
             device.activeVideoMaxFrameDuration = t
             device.unlockForConfiguration()
@@ -322,21 +328,32 @@ class CameraManager: NSObject {
 
     func toggleRecording() {
         if isRecording {
-            Task { @CameraSessionActor [weak self] in
-                self?.movieOutput.stopRecording()
-            }
+            // ① フラグを先に落とす（videoQueue の writeFrame が新規フレームを書かなくなる）
+            isCapturingToSER = false
             recordingTask?.cancel()
             recordingTask = nil
-            // isRecording → false はデリゲートコールバックで行う
-        } else {
-            let url = FileManager.default.temporaryDirectory
-                .appendingPathComponent("PlanetCam_\(Int(Date().timeIntervalSince1970)).mov")
-            Task { @CameraSessionActor [weak self] in
-                guard let self else { return }
-                movieOutput.startRecording(to: url, recordingDelegate: self)
+
+            // ② videoQueue でシリアルに finish()（pending な writeFrame 完了後に実行される）
+            let writer = serWriter
+            serWriter = nil
+            videoQueue.async { [weak self] in
+                guard let url = writer?.finish() else { return }
+                let name = url.lastPathComponent
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    isRecording = false
+                    recordingDuration = 0
+                    lastSERFileName = name
+                }
             }
+        } else {
+            let writer = SERWriter()
+            guard (try? writer.start()) != nil else { return }
+            serWriter = writer
+            isCapturingToSER = true
             isRecording = true
             recordingDuration = 0
+
             recordingTask = Task { @MainActor [weak self] in
                 guard let self else { return }
                 let ticks = AsyncStream<Void>(unfolding: {
@@ -352,6 +369,30 @@ class CameraManager: NSObject {
                     }
                 }
             }
+        }
+    }
+}
+
+// MARK: - AVCaptureVideoDataOutputSampleBufferDelegate / AVCaptureAudioDataOutputSampleBufferDelegate
+
+extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate,
+                         AVCaptureAudioDataOutputSampleBufferDelegate {
+
+    nonisolated func captureOutput(
+        _ output: AVCaptureOutput,
+        didOutput sampleBuffer: CMSampleBuffer,
+        from connection: AVCaptureConnection
+    ) {
+        if output === videoDataOutput {
+            // SER フレーム書き込み
+            guard isCapturingToSER,
+                  let writer = serWriter,
+                  let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+            let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+            writer.writeFrame(pixelBuffer, presentationTime: pts)
+        } else {
+            // 音声コマンド認識へ転送
+            audioBufferHandler?(sampleBuffer)
         }
     }
 }
@@ -377,42 +418,5 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
                 }
             }
         }
-    }
-}
-
-// MARK: - AVCaptureFileOutputRecordingDelegate
-
-extension CameraManager: AVCaptureFileOutputRecordingDelegate {
-    nonisolated func fileOutput(
-        _ output: AVCaptureFileOutput,
-        didFinishRecordingTo outputFileURL: URL,
-        from connections: [AVCaptureConnection],
-        error: Error?
-    ) {
-        Task { @MainActor [weak self] in
-            self?.isRecording = false
-            self?.recordingTask?.cancel()
-            self?.recordingTask = nil
-            self?.recordingDuration = 0
-        }
-        guard error == nil else { return }
-        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
-            guard status == .authorized || status == .limited else { return }
-            PHPhotoLibrary.shared().performChanges {
-                PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: outputFileURL)
-            }
-        }
-    }
-}
-
-// MARK: - AVCaptureAudioDataOutputSampleBufferDelegate
-
-extension CameraManager: AVCaptureAudioDataOutputSampleBufferDelegate {
-    nonisolated func captureOutput(
-        _ output: AVCaptureOutput,
-        didOutput sampleBuffer: CMSampleBuffer,
-        from connection: AVCaptureConnection
-    ) {
-        audioBufferHandler?(sampleBuffer)
     }
 }

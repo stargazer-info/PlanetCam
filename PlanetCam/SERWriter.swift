@@ -1,0 +1,206 @@
+//
+//  SERWriter.swift
+//  PlanetCam
+//
+//  SER（LUCAM-RECORDER）形式での動画書き込み。
+//  Planet Stacker X / PSS などの惑星スタッキングソフトで直接読み込み可能。
+//
+//  フォーマット仕様（178バイト固定ヘッダー）:
+//    Offset  0, 14: FileID = "LUCAM-RECORDER"
+//    Offset 14,  4: LuID = 0
+//    Offset 18,  4: ColorID = 101 (BGR)
+//    Offset 22,  4: LittleEndian = 1
+//    Offset 26,  4: ImageWidth
+//    Offset 30,  4: ImageHeight
+//    Offset 34,  4: PixelDepthPerPlane = 8
+//    Offset 38,  4: FrameCount（finish() でパッチ）
+//    Offset 42, 40: Observer（空）
+//    Offset 82, 40: Instrument = "PlanetCam"
+//    Offset122, 40: Telescope（空）
+//    Offset162,  8: DateTime（100ns単位、SERエポック基準）
+//    Offset170,  8: DateTimeUTC
+//  フレームデータ: Width × Height × 3バイト（BGR各8bit）× FrameCount
+//  トレーラー: 8バイト × FrameCount（タイムスタンプ）
+//
+
+import Foundation
+import CoreVideo
+import CoreMedia
+
+final class SERWriter {
+
+    // MARK: - SER 定数
+
+    /// BGR ピクセル順の ColorID
+    static let colorIDBGR: Int32 = 101
+
+    /// SER エポック（0001-01-01）と Unix エポック（1970-01-01）の差（100 ns 単位）
+    static let unixToSEREpoch: UInt64 = 621_355_968_000_000_000
+
+    static let headerSize: UInt64 = 178
+
+    // MARK: - 状態
+
+    private(set) var outputURL: URL?
+    private var fileHandle: FileHandle?
+    private(set) var frameCount: Int32 = 0
+
+    private var width: Int32 = 0
+    private var height: Int32 = 0
+    private var headerWritten = false
+
+    /// フレームごとのタイムスタンプ（トレーラー用）
+    private var timestamps: [UInt64] = []
+
+    /// BGRA→BGR 変換用の事前確保バッファ（毎フレームの heap 確保を避ける）
+    private var bgrBuffer: UnsafeMutablePointer<UInt8>?
+    private var bgrBufferSize: Int = 0
+
+    // MARK: - 開始・終了
+
+    /// SER ファイルを Documents ディレクトリに作成し、書き込みを開始する。
+    func start() throws -> URL {
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let name = "PlanetCam_\(Int(Date().timeIntervalSince1970)).ser"
+        let url = dir.appendingPathComponent(name)
+        outputURL = url
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        fileHandle = try FileHandle(forWritingTo: url)
+        return url
+    }
+
+    /// フレームを SER 形式で書き込む。
+    /// captureOutput コールバック（バックグラウンドキュー）から呼ぶこと。
+    func writeFrame(_ pixelBuffer: CVPixelBuffer, presentationTime: CMTime) {
+        let w = CVPixelBufferGetWidth(pixelBuffer)
+        let h = CVPixelBufferGetHeight(pixelBuffer)
+
+        // 初回フレームでヘッダーを書き込み、変換バッファを確保
+        if !headerWritten {
+            width = Int32(w)
+            height = Int32(h)
+            let needed = w * h * 3
+            bgrBuffer = UnsafeMutablePointer<UInt8>.allocate(capacity: needed)
+            bgrBufferSize = needed
+            timestamps.reserveCapacity(3_600) // 30fps × 120s 分
+            fileHandle?.write(makeHeader(startDate: Date()))
+            headerWritten = true
+        }
+
+        guard let fh = fileHandle, let buf = bgrBuffer else { return }
+
+        // BGRA ピクセルバッファを BGR に変換
+        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+
+        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return }
+        let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+        let src = base.assumingMemoryBound(to: UInt8.self)
+
+        var dst = buf
+        for row in 0..<h {
+            let rowSrc = src.advanced(by: row * bytesPerRow)
+            for col in 0..<w {
+                let px = rowSrc.advanced(by: col * 4)
+                dst[0] = px[0] // B
+                dst[1] = px[1] // G
+                dst[2] = px[2] // R
+                dst = dst.advanced(by: 3)
+            }
+        }
+
+        // コピーなしで書き込み
+        fh.write(Data(bytesNoCopy: buf, count: bgrBufferSize, deallocator: .none))
+
+        // タイムスタンプ記録（SER エポック基準の 100 ns 単位）
+        let ticks = UInt64(max(0, CMTimeGetSeconds(presentationTime)) * 10_000_000)
+                  + Self.unixToSEREpoch
+        timestamps.append(ticks)
+        frameCount += 1
+    }
+
+    /// 録画を終了する。トレーラーを書き込み、ヘッダのフレーム数を更新してファイルを閉じる。
+    /// 戻り値: 完成した SER ファイルの URL（異常時は nil）
+    func finish() -> URL? {
+        guard let fh = fileHandle, let url = outputURL, headerWritten else {
+            try? fileHandle?.close()
+            fileHandle = nil
+            cleanup()
+            return nil
+        }
+
+        // トレーラー: 各フレームのタイムスタンプ（8 バイト × フレーム数）
+        for var ts in timestamps {
+            fh.write(Data(bytes: &ts, count: 8))
+        }
+
+        // ヘッダのフレームカウント（オフセット 38）をパッチ
+        fh.seek(toFileOffset: 38)
+        var count = frameCount
+        fh.write(Data(bytes: &count, count: 4))
+
+        try? fh.close()
+        fileHandle = nil
+        cleanup()
+
+        return url
+    }
+
+    deinit {
+        try? fileHandle?.close()
+        cleanup()
+    }
+
+    // MARK: - Private
+
+    private func cleanup() {
+        bgrBuffer?.deallocate()
+        bgrBuffer = nil
+        bgrBufferSize = 0
+    }
+
+    private func makeHeader(startDate: Date) -> Data {
+        var h = Data(repeating: 0, count: 178)
+
+        // FileID: "LUCAM-RECORDER"（14バイト）
+        "LUCAM-RECORDER".utf8.enumerated().forEach { h[$0.offset] = $0.element }
+
+        // LuID = 0（既にゼロ）
+
+        // ColorID = BGR (101)
+        writeInt32(Self.colorIDBGR, into: &h, at: 18)
+
+        // LittleEndian = 1
+        writeInt32(1, into: &h, at: 22)
+
+        // Width / Height
+        writeInt32(width,  into: &h, at: 26)
+        writeInt32(height, into: &h, at: 30)
+
+        // PixelDepthPerPlane = 8
+        writeInt32(8, into: &h, at: 34)
+
+        // FrameCount = 0（finish() でパッチ）
+
+        // Instrument = "PlanetCam"（オフセット 82）
+        "PlanetCam".utf8.enumerated().forEach { h[82 + $0.offset] = $0.element }
+
+        // DateTime / DateTimeUTC（オフセット 162, 170）
+        var ticks = dateTo100nsTicks(startDate)
+        withUnsafeBytes(of: &ticks) {
+            h.replaceSubrange(162..<170, with: $0)
+            h.replaceSubrange(170..<178, with: $0)
+        }
+
+        return h
+    }
+
+    private func writeInt32(_ value: Int32, into data: inout Data, at offset: Int) {
+        var v = value
+        withUnsafeBytes(of: &v) { data.replaceSubrange(offset..<(offset + 4), with: $0) }
+    }
+
+    private func dateTo100nsTicks(_ date: Date) -> UInt64 {
+        UInt64(max(0, date.timeIntervalSince1970) * 10_000_000) + Self.unixToSEREpoch
+    }
+}

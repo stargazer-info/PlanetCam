@@ -188,8 +188,8 @@ class CameraManager: NSObject {
         // ① commitConfiguration — startRunning より必ず先
         sess.commitConfiguration()
 
-        // ② 30fps フォーマット設定（セッション設定ブロック外で lockForConfiguration を使う）
-        Self.configure30fps(for: device)
+        // ② 60fps フォーマット設定（セッション設定ブロック外で lockForConfiguration を使う）
+        Self.configure60fps(for: device)
 
         // ③ startRunning — commitConfiguration の後
         sess.startRunning()
@@ -208,16 +208,16 @@ class CameraManager: NSObject {
         }
     }
 
-    /// 1080p/30fps の最適フォーマットを選択する。
+    /// 1080p/60fps の最適フォーマットを選択する。
     /// session の begin/commit ブロック外から lockForConfiguration で呼ぶ。
-    nonisolated private static func configure30fps(for device: AVCaptureDevice) {
+    nonisolated private static func configure60fps(for device: AVCaptureDevice) {
         var bestFormat: AVCaptureDevice.Format?
         var bestFPS: Double = 0
 
         for fmt in device.formats {
             let dims = CMVideoFormatDescriptionGetDimensions(fmt.formatDescription)
             guard dims.width == 1920, dims.height == 1080 else { continue }
-            for range in fmt.videoSupportedFrameRateRanges where range.maxFrameRate >= 30 {
+            for range in fmt.videoSupportedFrameRateRanges where range.maxFrameRate >= 60 {
                 if range.maxFrameRate > bestFPS {
                     bestFPS = range.maxFrameRate
                     bestFormat = fmt
@@ -229,7 +229,7 @@ class CameraManager: NSObject {
         do {
             try device.lockForConfiguration()
             device.activeFormat = format
-            let t = CMTimeMake(value: 1, timescale: 30)
+            let t = CMTimeMake(value: 1, timescale: 60)
             device.activeVideoMinFrameDuration = t
             device.activeVideoMaxFrameDuration = t
             device.unlockForConfiguration()

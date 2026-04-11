@@ -23,7 +23,7 @@ final class SERPlayer: NSObject {
     let fileSizeBytes: Int64
 
     /// 再生フレームレート（SER ヘッダに記録されないため固定値）
-    static let frameRate: Double = 30.0
+    static let frameRate: Double = 60.0
 
     // MARK: - 再生状態（@MainActor で変更）
 

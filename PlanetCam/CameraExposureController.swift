@@ -11,8 +11,8 @@ import CoreMedia
 @Observable
 final class CameraExposureController {
 
-    var isoValue: Float = 200          { didSet { onNeedsApply?() } }
-    var shutterSpeed: Double = 1.0/500 { didSet { onNeedsApply?() } }
+    var isoValue: Float = 400          { didSet { onNeedsApply?() } }
+    var shutterSpeed: Double = 1.0/125 { didSet { onNeedsApply?() } }
 
     /// デバイスの ISO 範囲。セッション起動後に CameraManager が更新する。
     var isoRange: ClosedRange<Float> = 50...3200
@@ -35,10 +35,25 @@ final class CameraExposureController {
 
     @CameraSessionActor
     private func applyToDevice(_ device: AVCaptureDevice, iso: Float, duration: CMTime) {
+        let fps = targetFPS(for: CMTimeGetSeconds(duration))
         do {
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }
             device.setExposureModeCustom(duration: duration, iso: iso, completionHandler: nil)
+            // SS に応じてフレームレートを自動切り替え（SS ≤ 1/fps が必要条件）
+            let frameDuration = CMTimeMake(value: 1, timescale: fps)
+            device.activeVideoMinFrameDuration = frameDuration
+            device.activeVideoMaxFrameDuration = frameDuration
         } catch {}
+    }
+
+    /// SS から適切な fps を決定する
+    /// - 1/15s 以下 → 15fps
+    /// - 1/30s 以下 → 30fps
+    /// - それより速い → 60fps
+    private func targetFPS(for shutterSpeed: Double) -> CMTimeScale {
+        if shutterSpeed > 1.0 / 30.0 { return 15 }
+        if shutterSpeed > 1.0 / 60.0 { return 30 }
+        return 60
     }
 }

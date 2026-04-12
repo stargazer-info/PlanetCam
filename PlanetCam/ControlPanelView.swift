@@ -60,7 +60,7 @@ struct ControlPanelView: View {
 
     // MARK: - Shutter speed step binding (1/4000s〜1/125s、約2倍刻み)
 
-    private let ssSteps: [Double] = [1/4000.0, 1/2000.0, 1/1000.0, 1/500.0, 1/250.0, 1/125.0]
+    private let ssSteps: [Double] = [1/4000.0, 1/2000.0, 1/1000.0, 1/500.0, 1/250.0, 1/125.0, 1/60.0, 1/30.0, 1/15.0]
 
     private var shutterBinding: Binding<Double> {
         let steps = ssSteps

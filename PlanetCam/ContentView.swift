@@ -17,14 +17,21 @@ struct ContentView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            // カメラプレビュー (ピンチでズーム)
+            // カメラプレビュー (タップで UI 表示切り替え、ピンチでズーム)
             CameraPreviewView(session: camera.session, zoomFactor: camera.zoomFactor)
                 .ignoresSafeArea()
                 .gesture(pinchGesture)
+                .onTapGesture {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        showControls.toggle()
+                    }
+                }
 
             // UI レイヤー
             VStack(spacing: 0) {
-                topBar
+                if showControls {
+                    topBar
+                }
 
                 Spacer()
 
@@ -61,11 +68,6 @@ struct ContentView: View {
             Task {
                 try? await Task.sleep(for: .seconds(3))
                 camera.lastSERFileName = nil
-            }
-        }
-        .onTapGesture(count: 2) {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                showControls.toggle()
             }
         }
         .onAppear {
@@ -198,7 +200,7 @@ struct ContentView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(.black.opacity(0.65))
+        .background(showControls ? .black.opacity(0.65) : .clear)
     }
 
     private var recordButton: some View {

@@ -319,11 +319,11 @@ class CameraManager: NSObject {
     // MARK: - Zoom controls（ケラレ除去用）
 
     func zoomIn() {
-        zoomFactor = min(zoomFactor + 0.1, maxZoom)
+        zoomFactor = min(zoomFactor + 0.5, maxZoom)
     }
 
     func zoomOut() {
-        zoomFactor = max(zoomFactor - 0.1, 1.0)
+        zoomFactor = max(zoomFactor - 0.5, 1.0)
     }
 
     // MARK: - Recording

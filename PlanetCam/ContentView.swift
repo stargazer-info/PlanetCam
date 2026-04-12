@@ -10,7 +10,7 @@ struct ContentView: View {
     @State private var camera = CameraManager()
     @State private var voice = VoiceCommandManager()
     @State private var showControls = true
-    @State private var baseZoom: CGFloat = 1.0
+    @State private var baseZoom: CGFloat = 2.0
     @State private var showLibrary = false
 
     var body: some View {

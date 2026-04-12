@@ -12,7 +12,7 @@ import CoreGraphics
 @Observable
 final class CameraZoomController {
 
-    var zoomFactor: CGFloat = 1.0
+    var zoomFactor: CGFloat = 2.0
 
     /// デバイスの最大ズーム倍率。セッション起動後に CameraManager が更新する。
     var maxZoom: CGFloat = 10.0

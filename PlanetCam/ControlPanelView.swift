@@ -7,7 +7,7 @@ import SwiftUI
 
 /// ISO / シャッタースピードの手動コントロールパネル
 struct ControlPanelView: View {
-    @Bindable var camera: CameraManager
+    @Bindable var exposure: CameraExposureController
 
     var body: some View {
         HStack(spacing: 24) {
@@ -15,7 +15,7 @@ struct ControlPanelView: View {
             CameraSliderRow(
                 label: "ISO",
                 value: isoBinding,
-                displayValue: "\(Int(camera.isoValue))",
+                displayValue: "\(Int(exposure.isoValue))",
                 color: .yellow
             )
 
@@ -23,7 +23,7 @@ struct ControlPanelView: View {
             CameraSliderRow(
                 label: "SS",
                 value: shutterBinding,
-                displayValue: camera.currentShutterText,
+                displayValue: exposure.currentShutterText,
                 color: .orange
             )
 
@@ -38,7 +38,7 @@ struct ControlPanelView: View {
 
     /// デバイスの ISO 範囲内に収まるステップのみ返す
     private var availableISOSteps: [Float] {
-        isoSteps.filter { $0 >= camera.isoRange.lowerBound && $0 <= camera.isoRange.upperBound }
+        isoSteps.filter { $0 >= exposure.isoRange.lowerBound && $0 <= exposure.isoRange.upperBound }
     }
 
     private var isoBinding: Binding<Double> {
@@ -46,15 +46,14 @@ struct ControlPanelView: View {
         guard steps.count > 1 else { return .constant(0) }
         return Binding(
             get: {
-                // 現在値に最も近いステップのインデックスを正規化して返す
                 let nearest = steps.enumerated()
-                    .min { abs($0.element - camera.isoValue) < abs($1.element - camera.isoValue) }
+                    .min { abs($0.element - exposure.isoValue) < abs($1.element - exposure.isoValue) }
                 return Double(nearest?.offset ?? 0) / Double(steps.count - 1)
             },
             set: { v in
                 let idx = Int((v * Double(steps.count - 1)).rounded())
                     .clamped(to: 0...(steps.count - 1))
-                camera.isoValue = steps[idx]
+                exposure.isoValue = steps[idx]
             }
         )
     }
@@ -68,13 +67,13 @@ struct ControlPanelView: View {
         return Binding(
             get: {
                 let nearest = steps.enumerated()
-                    .min { abs($0.element - camera.shutterSpeed) < abs($1.element - camera.shutterSpeed) }
+                    .min { abs($0.element - exposure.shutterSpeed) < abs($1.element - exposure.shutterSpeed) }
                 return Double(nearest?.offset ?? 0) / Double(steps.count - 1)
             },
             set: { v in
                 let idx = Int((v * Double(steps.count - 1)).rounded())
                     .clamped(to: 0...(steps.count - 1))
-                camera.shutterSpeed = steps[idx]
+                exposure.shutterSpeed = steps[idx]
             }
         )
     }

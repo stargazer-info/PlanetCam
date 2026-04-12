@@ -11,7 +11,7 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		08BD6E2B2F77B081006ED0E1 = {
+		08BD6E2B2F77B081006ED0E1 /* Exceptions for "PlanetCam" folder in "PlanetCam" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
@@ -24,7 +24,7 @@
 		08BD6E1B2F77B07F006ED0E1 /* PlanetCam */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				08BD6E2B2F77B081006ED0E1,
+				08BD6E2B2F77B081006ED0E1 /* Exceptions for "PlanetCam" folder in "PlanetCam" target */,
 			);
 			path = PlanetCam;
 			sourceTree = "<group>";

@@ -18,7 +18,7 @@ struct ContentView: View {
             Color.black.ignoresSafeArea()
 
             // カメラプレビュー (タップで UI 表示切り替え、ピンチでズーム)
-            CameraPreviewView(session: camera.session, zoomFactor: camera.zoomFactor)
+            CameraPreviewView(session: camera.session, zoomFactor: camera.zoom.zoomFactor)
                 .ignoresSafeArea()
                 .gesture(pinchGesture)
                 .onTapGesture {
@@ -39,7 +39,7 @@ struct ContentView: View {
             }
 
             // REC インジケーター
-            if camera.isRecording {
+            if camera.recording.isRecording {
                 recIndicator
             }
 
@@ -49,7 +49,7 @@ struct ContentView: View {
             }
 
             // 保存完了バナー
-            if let name = camera.lastSERFileName {
+            if let name = camera.recording.lastSERFileName {
                 savedBanner(name: name)
             }
 
@@ -63,11 +63,11 @@ struct ContentView: View {
         .sheet(isPresented: $showLibrary) {
             SERLibraryView()
         }
-        .onChange(of: camera.lastSERFileName) { _, name in
+        .onChange(of: camera.recording.lastSERFileName) { _, name in
             guard name != nil else { return }
             Task {
                 try? await Task.sleep(for: .seconds(3))
-                camera.lastSERFileName = nil
+                camera.recording.lastSERFileName = nil
             }
         }
         .onAppear {
@@ -76,8 +76,8 @@ struct ContentView: View {
             voice.onCommand = { [weak camera] cmd in
                 guard let camera else { return }
                 switch cmd {
-                case .start: if !camera.isRecording { camera.toggleRecording() }
-                case .stop:  if  camera.isRecording { camera.toggleRecording() }
+                case .start: if !camera.recording.isRecording { camera.recording.toggleRecording() }
+                case .stop:  if  camera.recording.isRecording { camera.recording.toggleRecording() }
                 }
             }
             camera.audioBufferHandler = { [weak voice] buffer in
@@ -92,7 +92,7 @@ struct ContentView: View {
     private var topBar: some View {
         HStack(spacing: 12) {
             // ライブラリボタン（録画中は非表示）
-            if !camera.isRecording {
+            if !camera.recording.isRecording {
                 Button {
                     showLibrary = true
                 } label: {
@@ -109,19 +109,19 @@ struct ContentView: View {
             // ズームコントロール
             HStack(spacing: 4) {
                 zoomButton(icon: "minus.circle.fill") {
-                    camera.zoomOut()
-                    baseZoom = camera.zoomFactor
+                    camera.zoom.zoomOut()
+                    baseZoom = camera.zoom.zoomFactor
                 }
 
-                Text(String(format: "%.1fx", camera.zoomFactor))
+                Text(String(format: "%.1fx", camera.zoom.zoomFactor))
                     .font(.system(.callout, design: .monospaced, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(minWidth: 52)
                     .contentTransition(.numericText())
 
                 zoomButton(icon: "plus.circle.fill") {
-                    camera.zoomIn()
-                    baseZoom = camera.zoomFactor
+                    camera.zoom.zoomIn()
+                    baseZoom = camera.zoom.zoomFactor
                 }
             }
             .padding(.horizontal, 12)
@@ -135,7 +135,7 @@ struct ContentView: View {
             CameraSliderRow(
                 label: "REC",
                 value: durationBinding,
-                displayValue: durationLabel(camera.targetDuration),
+                displayValue: durationLabel(camera.recording.targetDuration),
                 color: .red
             )
             .frame(width: 300)
@@ -165,13 +165,13 @@ struct ContentView: View {
         return Binding(
             get: {
                 let nearest = steps.enumerated()
-                    .min { abs($0.element - camera.targetDuration) < abs($1.element - camera.targetDuration) }
+                    .min { abs($0.element - camera.recording.targetDuration) < abs($1.element - camera.recording.targetDuration) }
                 return Double(nearest?.offset ?? 0) / Double(steps.count - 1)
             },
             set: { v in
                 let idx = Int((v * Double(steps.count - 1)).rounded())
                     .clamped(to: 0...(steps.count - 1))
-                camera.targetDuration = steps[idx]
+                camera.recording.targetDuration = steps[idx]
             }
         )
     }
@@ -190,7 +190,7 @@ struct ContentView: View {
     private var bottomBar: some View {
         HStack(spacing: 16) {
             if showControls {
-                ControlPanelView(camera: camera)
+                ControlPanelView(exposure: camera.exposure)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else {
                 Spacer()
@@ -205,14 +205,14 @@ struct ContentView: View {
 
     private var recordButton: some View {
         Button {
-            camera.toggleRecording()
+            camera.recording.toggleRecording()
         } label: {
             ZStack {
                 Circle()
                     .stroke(.white, lineWidth: 3)
                     .frame(width: 72, height: 72)
 
-                if camera.isRecording {
+                if camera.recording.isRecording {
                     RoundedRectangle(cornerRadius: 6)
                         .fill(.red)
                         .frame(width: 28, height: 28)
@@ -223,7 +223,7 @@ struct ContentView: View {
                 }
             }
         }
-        .animation(.spring(duration: 0.2), value: camera.isRecording)
+        .animation(.spring(duration: 0.2), value: camera.recording.isRecording)
     }
 
     // MARK: - REC indicator
@@ -235,7 +235,7 @@ struct ContentView: View {
                     .fill(.red)
                     .frame(width: 8, height: 8)
                     .opacity(0.9)
-                Text("REC \(camera.remainingDurationText)")
+                Text("REC \(camera.recording.remainingDurationText)")
                     .font(.system(.caption, design: .monospaced, weight: .semibold))
                     .foregroundStyle(.white)
             }
@@ -328,12 +328,12 @@ struct ContentView: View {
     private var pinchGesture: some Gesture {
         MagnificationGesture()
             .onChanged { scale in
-                let newZoom = (baseZoom * scale).clamped(to: 1.0...camera.maxZoom)
-                camera.zoomFactor = newZoom
+                let newZoom = (baseZoom * scale).clamped(to: 1.0...camera.zoom.maxZoom)
+                camera.zoom.zoomFactor = newZoom
             }
             .onEnded { scale in
-                baseZoom = (baseZoom * scale).clamped(to: 1.0...camera.maxZoom)
-                camera.zoomFactor = baseZoom
+                baseZoom = (baseZoom * scale).clamped(to: 1.0...camera.zoom.maxZoom)
+                camera.zoom.zoomFactor = baseZoom
             }
     }
 }

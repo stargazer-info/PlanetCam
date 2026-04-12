@@ -23,6 +23,7 @@
 //  トレーラー: 8バイト × FrameCount（タイムスタンプ）
 //
 
+import Accelerate
 import Foundation
 import CoreVideo
 import CoreMedia
@@ -105,24 +106,31 @@ final class SERWriter {
         guard let fh = fileHandle, let buf = bgrBuffer else { return }
 
         // BGRA ピクセルバッファを BGR に変換（ROI 範囲のみ）
+        // vImageConvert_BGRA8888toBGR888 は SIMD 最適化済みで手動ループより大幅に高速
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
 
         guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return }
         let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
-        let src = base.assumingMemoryBound(to: UInt8.self)
 
-        var dst = buf
-        for row in 0..<h {
-            let rowSrc = src.advanced(by: (startY + row) * bytesPerRow + startX * 4)
-            for col in 0..<w {
-                let px = rowSrc.advanced(by: col * 4)
-                dst[0] = px[0] // B
-                dst[1] = px[1] // G
-                dst[2] = px[2] // R
-                dst = dst.advanced(by: 3)
-            }
-        }
+        // ROI の先頭アドレスを srcBuffer の data として渡す。
+        // rowBytes には元の bytesPerRow を渡すことで行間の余白を正しくスキップする。
+        var srcBuffer = vImage_Buffer(
+            data: base.advanced(by: startY * bytesPerRow + startX * 4),
+            height: vImagePixelCount(h),
+            width:  vImagePixelCount(w),
+            rowBytes: bytesPerRow
+        )
+        var dstBuffer = vImage_Buffer(
+            data: buf,
+            height: vImagePixelCount(h),
+            width:  vImagePixelCount(w),
+            rowBytes: w * 3
+        )
+        // BGRA→BGR は「末尾の A を除去」するだけで RGBA→RGB と同じメモリ操作。
+        // vImageConvert_RGBA8888toRGB888 は [x0][x1][x2][x3] → [x0][x1][x2] を行うため
+        // BGRA入力に適用すると [B][G][R][A] → [B][G][R] = BGR が得られる。
+        vImageConvert_RGBA8888toRGB888(&srcBuffer, &dstBuffer, 0)
 
         // コピーなしで書き込み
         fh.write(Data(bytesNoCopy: buf, count: bgrBufferSize, deallocator: .none))

@@ -9,6 +9,7 @@ import UIKit
 struct ContentView: View {
     @State private var camera = CameraManager()
     @State private var voice = VoiceCommandManager()
+    @State private var isVoiceListening = false
     @State private var showControls = true
     @State private var baseZoom: CGFloat = 2.0
     @State private var showLibrary = false
@@ -39,17 +40,17 @@ struct ContentView: View {
             }
 
             // REC インジケーター
-            if camera.recording.isRecording {
+            if camera.isRecording {
                 recIndicator
             }
 
             // 音声コマンド待機インジケーター
-            if voice.isListening {
+            if isVoiceListening {
                 voiceIndicator
             }
 
             // 保存完了バナー
-            if let name = camera.recording.lastSERFileName {
+            if let name = camera.lastSERFileName {
                 savedBanner(name: name)
             }
 
@@ -63,11 +64,11 @@ struct ContentView: View {
         .sheet(isPresented: $showLibrary) {
             SERLibraryView()
         }
-        .onChange(of: camera.recording.lastSERFileName) { _, name in
+        .onChange(of: camera.lastSERFileName) { _, name in
             guard name != nil else { return }
             Task {
                 try? await Task.sleep(for: .seconds(3))
-                camera.recording.lastSERFileName = nil
+                camera.lastSERFileName = nil
             }
         }
         .onAppear {
@@ -76,12 +77,15 @@ struct ContentView: View {
             voice.onCommand = { [weak camera] cmd in
                 guard let camera else { return }
                 switch cmd {
-                case .start: if !camera.recording.isRecording { camera.recording.toggleRecording() }
-                case .stop:  if  camera.recording.isRecording { camera.recording.toggleRecording() }
+                case .start: if !camera.isRecording { camera.toggleRecording() }
+                case .stop:  if  camera.isRecording { camera.toggleRecording() }
                 }
             }
             camera.audioBufferHandler = { [weak voice] buffer in
                 voice?.append(buffer)
+            }
+            voice.onListeningChanged = { listening in
+                isVoiceListening = listening
             }
             voice.requestPermission()
         }
@@ -92,7 +96,7 @@ struct ContentView: View {
     private var topBar: some View {
         HStack(spacing: 12) {
             // ライブラリボタン（録画中は非表示）
-            if !camera.recording.isRecording {
+            if !camera.isRecording {
                 Button {
                     showLibrary = true
                 } label: {
@@ -135,7 +139,7 @@ struct ContentView: View {
             CameraSliderRow(
                 label: "REC",
                 value: durationBinding,
-                displayValue: durationLabel(camera.recording.targetDuration),
+                displayValue: durationLabel(camera.targetDuration),
                 color: .red
             )
             .frame(width: 300)
@@ -165,13 +169,13 @@ struct ContentView: View {
         return Binding(
             get: {
                 let nearest = steps.enumerated()
-                    .min { abs($0.element - camera.recording.targetDuration) < abs($1.element - camera.recording.targetDuration) }
+                    .min { abs($0.element - camera.targetDuration) < abs($1.element - camera.targetDuration) }
                 return Double(nearest?.offset ?? 0) / Double(steps.count - 1)
             },
             set: { v in
                 let idx = Int((v * Double(steps.count - 1)).rounded())
                     .clamped(to: 0...(steps.count - 1))
-                camera.recording.targetDuration = steps[idx]
+                camera.targetDuration = steps[idx]
             }
         )
     }
@@ -205,14 +209,14 @@ struct ContentView: View {
 
     private var recordButton: some View {
         Button {
-            camera.recording.toggleRecording()
+            camera.toggleRecording()
         } label: {
             ZStack {
                 Circle()
                     .stroke(.white, lineWidth: 3)
                     .frame(width: 72, height: 72)
 
-                if camera.recording.isRecording {
+                if camera.isRecording {
                     RoundedRectangle(cornerRadius: 6)
                         .fill(.red)
                         .frame(width: 28, height: 28)
@@ -223,7 +227,7 @@ struct ContentView: View {
                 }
             }
         }
-        .animation(.spring(duration: 0.2), value: camera.recording.isRecording)
+        .animation(.spring(duration: 0.2), value: camera.isRecording)
     }
 
     // MARK: - REC indicator
@@ -235,7 +239,7 @@ struct ContentView: View {
                     .fill(.red)
                     .frame(width: 8, height: 8)
                     .opacity(0.9)
-                Text("REC \(camera.recording.remainingDurationText)")
+                Text("REC \(camera.remainingDurationText)")
                     .font(.system(.caption, design: .monospaced, weight: .semibold))
                     .foregroundStyle(.white)
             }

@@ -10,13 +10,13 @@ import AVFoundation
 /// AVCaptureSession の音声バッファを直接受け取るため、録画中も動作する。
 /// "スタート" / "録画" → .start
 /// "ストップ" / "停止" → .stop
-@Observable
 final class VoiceCommandManager {
 
     enum Command { case start, stop }
 
-    var isListening = false
     var onCommand: ((Command) -> Void)?
+    /// 認識待機状態の変化通知（@MainActor 上で呼ばれる）
+    var onListeningChanged: ((Bool) -> Void)?
 
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "ja-JP"))
     // 音声キャプチャスレッドから append() で読むため nonisolated(unsafe)
@@ -31,7 +31,7 @@ final class VoiceCommandManager {
             guard status == .authorized else { return }
             Task { @MainActor [weak self] in
                 self?.startCycle()
-                self?.isListening = true
+                self?.onListeningChanged?(true)
             }
         }
     }

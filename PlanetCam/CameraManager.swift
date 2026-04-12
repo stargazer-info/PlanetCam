@@ -33,7 +33,8 @@ class CameraManager: NSObject {
     nonisolated(unsafe) let audioDataOutput  = AVCaptureAudioDataOutput()
 
     /// 音声バッファを受け取るハンドラ（VoiceCommandManager が設定する）
-    nonisolated(unsafe) var audioBufferHandler: ((CMSampleBuffer) -> Void)?
+    /// captureOutput（nonisolated）から呼ぶため @ObservationIgnored + nonisolated(unsafe)
+    @ObservationIgnored nonisolated(unsafe) var audioBufferHandler: ((CMSampleBuffer) -> Void)?
 
     // MARK: セッション状態
 
@@ -41,6 +42,23 @@ class CameraManager: NSObject {
     var videoInput: AVCaptureDeviceInput?
     var isSessionRunning = false
     var errorMessage: String?
+
+    // MARK: 録画状態（CameraRecordingController のコールバックで更新される）
+
+    var isRecording = false
+    var recordingDuration: Double = 0
+    var targetDuration: Double = 30 {
+        didSet { recording.targetDuration = targetDuration }
+    }
+    var lastSERFileName: String?
+    var capturedCount = 0
+
+    var remainingDurationText: String {
+        let remaining = max(0, targetDuration - recordingDuration)
+        let m = Int(remaining) / 60
+        let s = Int(remaining) % 60
+        return m > 0 ? String(format: "%d:%02d", m, s) : "\(Int(remaining))s"
+    }
 
     // MARK: Sub-controllers
 
@@ -53,9 +71,34 @@ class CameraManager: NSObject {
 
     override init() {
         super.init()
-        // 状態変更時のスケジュールコールバックを設定
+
+        // 露出・WB の状態変更コールバック
         exposure.onNeedsApply     = { [weak self] in self?.scheduleApplyExposure() }
         whiteBalance.onNeedsApply = { [weak self] in self?.scheduleApplyWhiteBalance() }
+
+        // ズームキャッシュの同期（captureOutput から nonisolated に読まれるため）
+        // recording は plain class なので nonisolated(unsafe) が正常に機能する
+        zoom.onZoomChanged = { [weak self] z in self?.recording.captureZoom = z }
+
+        // 録画コントローラーのコールバック → CameraManager の observable 状態を更新
+        recording.onStarted = { [weak self] in
+            guard let self else { return }
+            isRecording = true
+            recordingDuration = 0
+        }
+        recording.onTick = { [weak self] in
+            guard let self else { return }
+            recordingDuration += 1
+            if recordingDuration >= targetDuration {
+                recording.toggleRecording()
+            }
+        }
+        recording.onStopped = { [weak self] name in
+            guard let self else { return }
+            isRecording = false
+            recordingDuration = 0
+            if let name { lastSERFileName = name }
+        }
     }
 
     // MARK: - Setup
@@ -81,6 +124,12 @@ class CameraManager: NSObject {
         default:
             errorMessage = "設定アプリでカメラへのアクセスを許可してください。"
         }
+    }
+
+    // MARK: - 録画
+
+    func toggleRecording() {
+        recording.toggleRecording()
     }
 
     // MARK: - Schedule helpers（didSet コールバックから呼ばれる）
@@ -111,7 +160,8 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate,
             let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
 
             // ズーム倍率に応じた中央 ROI を計算（1.0x 時は nil = フレーム全体）
-            let z = zoom.zoomFactor
+            // recording.captureZoom は plain class の nonisolated(unsafe) プロパティ
+            let z = recording.captureZoom
             let roi: CGRect? = z > 1.01 ? {
                 let fw = CGFloat(CVPixelBufferGetWidth(pixelBuffer))
                 let fh = CGFloat(CVPixelBufferGetHeight(pixelBuffer))
@@ -145,7 +195,7 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
             } completionHandler: { success, _ in
                 if success {
                     Task { @MainActor [weak self] in
-                        self?.recording.capturedCount += 1
+                        self?.capturedCount += 1
                     }
                 }
             }

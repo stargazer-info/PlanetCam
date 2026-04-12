@@ -2,42 +2,48 @@
 //  CameraRecordingController.swift
 //  PlanetCam
 //
-//  SER 録画の状態管理・フレーム書き込み・タイマー制御。
+//  SER 録画のフレーム書き込みとタイマー制御。
+//  @Observable を持たない plain class。
+//  observable な状態（isRecording 等）は CameraManager 側が保持し、
+//  コールバック経由で更新される。
 //
 
 import AVFoundation
 import CoreVideo
 import CoreMedia
 
-@Observable
 final class CameraRecordingController {
 
-    // videoQueue 上でアクセスするため nonisolated(unsafe)
+    // videoQueue（nonisolated）からアクセスするため nonisolated(unsafe)
+    // @Observable がないためこのアノテーションは正常に機能する
     nonisolated(unsafe) var serWriter: SERWriter?
     nonisolated(unsafe) var isCapturingToSER = false
 
-    var isRecording = false
-    var recordingDuration: Double = 0
-    var targetDuration: Double = 30
-    var capturedCount = 0
-    var lastSERFileName: String?
-
-    var remainingDurationText: String {
-        let remaining = max(0, targetDuration - recordingDuration)
-        let m = Int(remaining) / 60
-        let s = Int(remaining) % 60
-        return m > 0 ? String(format: "%d:%02d", m, s) : "\(Int(remaining))s"
-    }
+    /// captureOutput から読む ROI 計算用ズームキャッシュ。
+    /// CameraManager の zoom.onZoomChanged コールバックで同期される。
+    nonisolated(unsafe) var captureZoom: CGFloat = 2.0
 
     /// ビデオフレーム処理用シリアルキュー
     let videoQueue = DispatchQueue(label: "com.planetcam.videodata", qos: .userInitiated)
+
+    /// 録画目標秒数（CameraManager から同期される）
+    var targetDuration: Double = 30
+
+    // MARK: - Callbacks（@MainActor 上で呼ばれる）
+
+    /// 録画開始時
+    var onStarted: (() -> Void)?
+    /// 1 秒ごとのタイマー刻み
+    var onTick: (() -> Void)?
+    /// 録画終了時。引数は保存ファイル名（finish 失敗時は nil）
+    var onStopped: ((String?) -> Void)?
 
     private var recordingTask: Task<Void, Never>?
 
     // MARK: - 録画制御
 
     func toggleRecording() {
-        if isRecording {
+        if isCapturingToSER {
             // ① フラグを先に落とす（videoQueue の handleVideoFrame が書かなくなる）
             isCapturingToSER = false
             recordingTask?.cancel()
@@ -47,13 +53,10 @@ final class CameraRecordingController {
             let writer = serWriter
             serWriter = nil
             videoQueue.async { [weak self] in
-                guard let url = writer?.finish() else { return }
-                let name = url.lastPathComponent
+                let url = writer?.finish()
+                let name = url?.lastPathComponent
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    isRecording = false
-                    recordingDuration = 0
-                    lastSERFileName = name
+                    self?.onStopped?(name)
                 }
             }
         } else {
@@ -61,8 +64,7 @@ final class CameraRecordingController {
             guard (try? writer.start()) != nil else { return }
             serWriter = writer
             isCapturingToSER = true
-            isRecording = true
-            recordingDuration = 0
+            onStarted?()
 
             recordingTask = Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -71,12 +73,8 @@ final class CameraRecordingController {
                     return Task.isCancelled ? nil : ()
                 })
                 for await _ in ticks {
-                    guard isRecording else { return }
-                    recordingDuration += 1
-                    if recordingDuration >= targetDuration {
-                        toggleRecording()
-                        return
-                    }
+                    guard isCapturingToSER else { return }
+                    onTick?()
                 }
             }
         }

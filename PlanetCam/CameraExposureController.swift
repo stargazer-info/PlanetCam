@@ -51,7 +51,7 @@ final class CameraExposureController {
     /// - 1/15s 以下 → 15fps
     /// - 1/30s 以下 → 30fps
     /// - それより速い → 60fps
-    private func targetFPS(for shutterSpeed: Double) -> CMTimeScale {
+    nonisolated private func targetFPS(for shutterSpeed: Double) -> CMTimeScale {
         if shutterSpeed > 1.0 / 30.0 { return 15 }
         if shutterSpeed > 1.0 / 60.0 { return 30 }
         return 60

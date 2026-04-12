@@ -33,29 +33,30 @@ final class SERWriter {
     // MARK: - SER 定数
 
     /// BGR ピクセル順の ColorID
-    static let colorIDBGR: Int32 = 101
+    nonisolated static let colorIDBGR: Int32 = 101
 
     /// SER エポック（0001-01-01）と Unix エポック（1970-01-01）の差（100 ns 単位）
-    static let unixToSEREpoch: UInt64 = 621_355_968_000_000_000
+    nonisolated static let unixToSEREpoch: UInt64 = 621_355_968_000_000_000
 
-    static let headerSize: UInt64 = 178
+    nonisolated static let headerSize: UInt64 = 178
 
     // MARK: - 状態
+    // videoQueue（nonisolated）から writeFrame を呼ぶため全プロパティを nonisolated(unsafe) で宣言
 
-    private(set) var outputURL: URL?
-    private var fileHandle: FileHandle?
-    private(set) var frameCount: Int32 = 0
+    nonisolated(unsafe) private(set) var outputURL: URL?
+    nonisolated(unsafe) private var fileHandle: FileHandle?
+    nonisolated(unsafe) private(set) var frameCount: Int32 = 0
 
-    private var width: Int32 = 0
-    private var height: Int32 = 0
-    private var headerWritten = false
+    nonisolated(unsafe) private var width: Int32 = 0
+    nonisolated(unsafe) private var height: Int32 = 0
+    nonisolated(unsafe) private var headerWritten = false
 
     /// フレームごとのタイムスタンプ（トレーラー用）
-    private var timestamps: [UInt64] = []
+    nonisolated(unsafe) private var timestamps: [UInt64] = []
 
     /// BGRA→BGR 変換用の事前確保バッファ（毎フレームの heap 確保を避ける）
-    private var bgrBuffer: UnsafeMutablePointer<UInt8>?
-    private var bgrBufferSize: Int = 0
+    nonisolated(unsafe) private var bgrBuffer: UnsafeMutablePointer<UInt8>?
+    nonisolated(unsafe) private var bgrBufferSize: Int = 0
 
     // MARK: - 開始・終了
 
@@ -73,7 +74,7 @@ final class SERWriter {
     /// フレームを SER 形式で書き込む。
     /// roi を指定するとその矩形領域だけをクロップして書き込む（ズームROI録画用）。
     /// captureOutput コールバック（バックグラウンドキュー）から呼ぶこと。
-    func writeFrame(_ pixelBuffer: CVPixelBuffer, presentationTime: CMTime, roi: CGRect? = nil) {
+    nonisolated func writeFrame(_ pixelBuffer: CVPixelBuffer, presentationTime: CMTime, roi: CGRect? = nil) {
         let fullW = CVPixelBufferGetWidth(pixelBuffer)
         let fullH = CVPixelBufferGetHeight(pixelBuffer)
 
@@ -182,7 +183,7 @@ final class SERWriter {
         bgrBufferSize = 0
     }
 
-    private func makeHeader(startDate: Date) -> Data {
+    nonisolated private func makeHeader(startDate: Date) -> Data {
         var h = Data(repeating: 0, count: 178)
 
         // FileID: "LUCAM-RECORDER"（14バイト）
@@ -218,12 +219,12 @@ final class SERWriter {
         return h
     }
 
-    private func writeInt32(_ value: Int32, into data: inout Data, at offset: Int) {
+    nonisolated private func writeInt32(_ value: Int32, into data: inout Data, at offset: Int) {
         var v = value
         withUnsafeBytes(of: &v) { data.replaceSubrange(offset..<(offset + 4), with: $0) }
     }
 
-    private func dateTo100nsTicks(_ date: Date) -> UInt64 {
+    nonisolated private func dateTo100nsTicks(_ date: Date) -> UInt64 {
         UInt64(max(0, date.timeIntervalSince1970) * 10_000_000) + Self.unixToSEREpoch
     }
 }

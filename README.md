@@ -42,3 +42,22 @@ iPhone を望遠鏡に接続して惑星を撮影するための iOS カメラ�
 
 > シーイング（大気の安定度）によって大きく変わります。露出オーバー・アンダーにならない範囲で調整してください。
 
+---
+
+## ワークフロー
+
+録画した SER ファイルは以下のスタッキングソフトで直接処理できます。
+
+| ソフト | プラットフォーム | 備考 |
+|--------|--------------|------|
+| [Planet Stacker X](https://www.amazingastro.com/) | Mac | 推奨。SER をそのまま読み込み可能 |
+| [AutoStakkert!4](https://www.autostakkert.com/) | Windows | 定番のラッキーイメージング処理ソフト |
+| [PIPP](https://sites.google.com/site/astropipp/) | Windows / Mac | 前処理・フォーマット変換に便利 |
+
+### 基本的な流れ
+
+1. PlanetCam で撮影 → SER ファイルを録画
+2. iPhone の「ファイル」アプリまたは iTunes ファイル共有で SER を Mac / PC に転送
+3. スタッキングソフトで品質の良いフレームを選別・スタック
+4. Registax / ImPPG などで仕上げ（シャープネス強調）
+

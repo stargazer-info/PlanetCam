@@ -2,19 +2,18 @@
 //  CameraManager.swift
 //  PlanetCam
 //
-//  カメラ制御のオーケストレーター。
-//  各責務は専用コントローラーに委譲し、セッション状態のみをここで管理する。
+//  カメラ制御のオーケストレーター（UI 状態管理のみ）。
+//  AVCaptureSession の操作は CameraSession に委譲する。
 //
 
 import AVFoundation
-import Photos
+import CoreMedia
 import SwiftUI
 
 // MARK: - CameraSessionActor
 
 /// カメラセッション操作専用の GlobalActor。
-/// DispatchQueue による排他制御の代わりに Swift actor を使い、
-/// beginConfiguration / commitConfiguration / startRunning の実行順を保証する。
+/// Swift actor による排他制御で beginConfiguration / commitConfiguration / startRunning の順を保証する。
 @globalActor
 actor CameraSessionActor {
     static let shared = CameraSessionActor()
@@ -23,27 +22,18 @@ actor CameraSessionActor {
 // MARK: - CameraManager
 
 @Observable
-class CameraManager: NSObject {
+class CameraManager {
 
-    // AVFoundation オブジェクトは初期化後に参照が変わらない。
-    // @MainActor クラスだが CameraSessionActor からも触るため nonisolated(unsafe) で宣言。
-    nonisolated(unsafe) let session          = AVCaptureSession()
-    nonisolated(unsafe) let photoOutput      = AVCapturePhotoOutput()
-    nonisolated(unsafe) let videoDataOutput  = AVCaptureVideoDataOutput()
-    nonisolated(unsafe) let audioDataOutput  = AVCaptureAudioDataOutput()
-
-    /// 音声バッファを受け取るハンドラ（VoiceCommandManager が設定する）
-    /// captureOutput（nonisolated）から呼ぶため @ObservationIgnored + nonisolated(unsafe)
-    @ObservationIgnored nonisolated(unsafe) var audioBufferHandler: ((CMSampleBuffer) -> Void)?
+    // MARK: AVFoundation セッション（nonisolated let で cross-actor 参照可）
+    nonisolated let cameraSession = CameraSession()
 
     // MARK: セッション状態
 
     var videoDevice: AVCaptureDevice?
-    var videoInput: AVCaptureDeviceInput?
     var isSessionRunning = false
     var errorMessage: String?
 
-    // MARK: 録画状態（CameraRecordingController のコールバックで更新される）
+    // MARK: 録画状態（CameraRecordingController のコールバックで更新）
 
     var isRecording = false
     var recordingDuration: Double = 0
@@ -69,15 +59,12 @@ class CameraManager: NSObject {
 
     // MARK: - Init
 
-    override init() {
-        super.init()
-
-        // 露出・WB の状態変更コールバック
+    init() {
+        // 露出・WB の状態変更 → CameraSession にデバイス設定を依頼
         exposure.onNeedsApply     = { [weak self] in self?.scheduleApplyExposure() }
         whiteBalance.onNeedsApply = { [weak self] in self?.scheduleApplyWhiteBalance() }
 
         // ズームキャッシュの同期（captureOutput から nonisolated に読まれるため）
-        // recording は plain class なので nonisolated(unsafe) が正常に機能する
         zoom.onZoomChanged = { [weak self] z in self?.recording.captureZoom = z }
 
         // 録画コントローラーのコールバック → CameraManager の observable 状態を更新
@@ -99,6 +86,28 @@ class CameraManager: NSObject {
             recordingDuration = 0
             if let name { lastSERFileName = name }
         }
+
+        // CameraSession のコールバック設定
+        cameraSession.onConfigured = { [weak self] device in
+            guard let self else { return }
+            videoDevice      = device
+            isSessionRunning = true
+            exposure.isoRange = device.activeFormat.minISO...device.activeFormat.maxISO
+            zoom.maxZoom = min(device.activeFormat.videoMaxZoomFactor, 10)
+            scheduleApplyExposure()
+            scheduleApplyWhiteBalance()
+        }
+        cameraSession.onPhotoCaptured = { [weak self] in
+            self?.capturedCount += 1
+        }
+    }
+
+    // MARK: - 音声バッファハンドラ（VoiceCommandManager が設定する）
+    // cameraSession.captureAudioHandler は nonisolated(unsafe) なので直接ラップ可能
+
+    var audioBufferHandler: ((CMSampleBuffer) -> Void)? {
+        get { cameraSession.captureAudioHandler }
+        set { cameraSession.captureAudioHandler = newValue }
     }
 
     // MARK: - Setup
@@ -106,23 +115,24 @@ class CameraManager: NSObject {
     func requestPermissionAndSetup() {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
-            Task { @CameraSessionActor [weak self] in
-                await self?.doConfigureSession()
-            }
+            startSession()
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 Task { @MainActor [weak self] in
-                    if granted {
-                        Task { @CameraSessionActor [weak self] in
-                            await self?.doConfigureSession()
-                        }
-                    } else {
-                        self?.errorMessage = "カメラへのアクセスが拒否されました。設定アプリで許可してください。"
-                    }
+                    if granted { self?.startSession() }
+                    else { self?.errorMessage = "カメラへのアクセスが拒否されました。設定アプリで許可してください。" }
                 }
             }
         default:
             errorMessage = "設定アプリでカメラへのアクセスを許可してください。"
+        }
+    }
+
+    private func startSession() {
+        let session = cameraSession
+        let rec = recording
+        Task { @CameraSessionActor in
+            await session.configure(recording: rec)
         }
     }
 
@@ -132,73 +142,25 @@ class CameraManager: NSObject {
         recording.toggleRecording()
     }
 
-    // MARK: - Schedule helpers（didSet コールバックから呼ばれる）
+    // MARK: - デバイス設定スケジューリング
 
     func scheduleApplyExposure() {
         guard let device = videoDevice else { return }
-        exposure.scheduleApply(device: device)
+        let iso = exposure.isoValue
+        let dur = CMTimeMakeWithSeconds(exposure.shutterSpeed, preferredTimescale: 1_000_000)
+        let session = cameraSession
+        Task { @CameraSessionActor in
+            session.applyExposure(device: device, iso: iso, duration: dur)
+        }
     }
 
     func scheduleApplyWhiteBalance() {
         guard let device = videoDevice else { return }
-        whiteBalance.scheduleApply(device: device)
-    }
-}
-
-// MARK: - AVCaptureVideoDataOutputSampleBufferDelegate / AVCaptureAudioDataOutputSampleBufferDelegate
-
-extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate,
-                         AVCaptureAudioDataOutputSampleBufferDelegate {
-
-    nonisolated func captureOutput(
-        _ output: AVCaptureOutput,
-        didOutput sampleBuffer: CMSampleBuffer,
-        from connection: AVCaptureConnection
-    ) {
-        if output === videoDataOutput {
-            guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-            let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-
-            // ズーム倍率に応じた中央 ROI を計算（1.0x 時は nil = フレーム全体）
-            // recording.captureZoom は plain class の nonisolated(unsafe) プロパティ
-            let z = recording.captureZoom
-            let roi: CGRect? = z > 1.01 ? {
-                let fw = CGFloat(CVPixelBufferGetWidth(pixelBuffer))
-                let fh = CGFloat(CVPixelBufferGetHeight(pixelBuffer))
-                let roiW = (fw / z).rounded()
-                let roiH = (fh / z).rounded()
-                let originX = ((fw - roiW) / 2).rounded()
-                let originY = ((fh - roiH) / 2).rounded()
-                return CGRect(x: originX, y: originY, width: roiW, height: roiH)
-            }() : nil
-
-            recording.handleVideoFrame(pixelBuffer, presentationTime: pts, roi: roi)
-        } else {
-            audioBufferHandler?(sampleBuffer)
-        }
-    }
-}
-
-// MARK: - AVCapturePhotoCaptureDelegate
-
-extension CameraManager: AVCapturePhotoCaptureDelegate {
-    nonisolated func photoOutput(
-        _ output: AVCapturePhotoOutput,
-        didFinishProcessingPhoto photo: AVCapturePhoto,
-        error: Error?
-    ) {
-        guard error == nil, let data = photo.fileDataRepresentation() else { return }
-        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
-            guard status == .authorized || status == .limited else { return }
-            PHPhotoLibrary.shared().performChanges {
-                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
-            } completionHandler: { success, _ in
-                if success {
-                    Task { @MainActor [weak self] in
-                        self?.capturedCount += 1
-                    }
-                }
-            }
+        let temp     = whiteBalance.colorTemperature
+        let isManual = whiteBalance.isManualWhiteBalance
+        let session  = cameraSession
+        Task { @CameraSessionActor in
+            session.applyWhiteBalance(device: device, temp: temp, isManual: isManual)
         }
     }
 }

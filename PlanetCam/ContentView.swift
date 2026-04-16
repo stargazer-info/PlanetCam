@@ -19,7 +19,7 @@ struct ContentView: View {
             Color.black.ignoresSafeArea()
 
             // カメラプレビュー (タップで UI 表示切り替え、ピンチでズーム)
-            CameraPreviewView(session: camera.session, zoomFactor: camera.zoom.zoomFactor)
+            CameraPreviewView(session: camera.cameraSession.session, zoomFactor: camera.zoom.zoomFactor)
                 .ignoresSafeArea()
                 .gesture(pinchGesture)
                 .onTapGesture {

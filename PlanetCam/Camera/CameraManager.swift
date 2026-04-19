@@ -139,7 +139,15 @@ class CameraManager {
     // MARK: - 録画
 
     func toggleRecording() {
-        recording.toggleRecording()
+        let conditions = ShootingConditions(
+            iso: exposure.isoValue,
+            shutterSpeed: exposure.shutterSpeed,
+            colorTemperature: whiteBalance.colorTemperature,
+            isManualWhiteBalance: whiteBalance.isManualWhiteBalance,
+            zoomFactor: zoom.zoomFactor,
+            frameRate: cameraSession.currentFPS
+        )
+        recording.toggleRecording(conditions: conditions)
     }
 
     // MARK: - デバイス設定スケジューリング

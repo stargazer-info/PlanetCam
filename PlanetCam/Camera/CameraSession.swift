@@ -30,6 +30,7 @@ final class CameraSession: NSObject {
 
     nonisolated(unsafe) var captureRecording: CameraRecordingController?
     nonisolated(unsafe) var captureAudioHandler: ((CMSampleBuffer) -> Void)?
+    nonisolated(unsafe) private(set) var currentFPS: Int32 = 60
 
     // MARK: - コールバック（@MainActor 側への通知）
 
@@ -131,6 +132,7 @@ final class CameraSession: NSObject {
     func applyExposure(device: AVCaptureDevice, iso: Float, duration: CMTime) {
         let clampedISO = min(max(iso, device.activeFormat.minISO), device.activeFormat.maxISO)
         let fps = targetFPS(for: CMTimeGetSeconds(duration))
+        currentFPS = fps
         do {
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }

@@ -39,22 +39,35 @@ final class CameraRecordingController {
     var onStopped: ((String?) -> Void)?
 
     private var recordingTask: Task<Void, Never>?
+    private var conditions: ShootingConditions?
+    private var elapsedSeconds: Double = 0
 
     // MARK: - 録画制御
 
-    func toggleRecording() {
+    func toggleRecording(conditions: ShootingConditions? = nil) {
         if isCapturingToSER {
             // ① フラグを先に落とす（videoQueue の handleVideoFrame が書かなくなる）
             isCapturingToSER = false
             recordingTask?.cancel()
             recordingTask = nil
 
-            // ② videoQueue でシリアルに finish()（pending な書き込み完了後に実行される）
             let writer = serWriter
             serWriter = nil
+            let cond = self.conditions
+            let duration = elapsedSeconds
+            self.conditions = nil
+            elapsedSeconds = 0
+
+            // ② videoQueue でシリアルに finish()（pending な書き込み完了後に実行される）
             videoQueue.async { [weak self] in
-                let url = writer?.finish()
-                let name = url?.lastPathComponent
+                guard let url = writer?.finish() else {
+                    Task { @MainActor [weak self] in self?.onStopped?(nil) }
+                    return
+                }
+                if let cond {
+                    ShootingLogWriter().write(serURL: url, frameCount: writer?.frameCount ?? 0, duration: duration, conditions: cond)
+                }
+                let name = url.lastPathComponent
                 Task { @MainActor [weak self] in
                     self?.onStopped?(name)
                 }
@@ -64,6 +77,8 @@ final class CameraRecordingController {
             guard (try? writer.start()) != nil else { return }
             serWriter = writer
             isCapturingToSER = true
+            self.conditions = conditions
+            elapsedSeconds = 0
             onStarted?()
 
             recordingTask = Task { @MainActor [weak self] in
@@ -74,6 +89,7 @@ final class CameraRecordingController {
                 })
                 for await _ in ticks {
                     guard isCapturingToSER else { return }
+                    elapsedSeconds += 1
                     onTick?()
                 }
             }

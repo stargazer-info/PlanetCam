@@ -13,6 +13,7 @@ struct ContentView: View {
     @State private var showControls = true
     @State private var baseZoom: CGFloat = 2.0
     @State private var showLibrary = false
+    @State private var showHistogram = false
 
     var body: some View {
         ZStack {
@@ -50,7 +51,7 @@ struct ContentView: View {
             }
 
             // ヒストグラム（録画中・非表示時は除く）
-            if camera.showHistogram && !camera.isRecording {
+            if showHistogram && !camera.isRecording {
                 HistogramView(bins: camera.histogramBins)
                     .frame(width: 160, height: 60)
                     .padding(.leading, 16)
@@ -73,6 +74,9 @@ struct ContentView: View {
         .statusBarHidden(true)
         .sheet(isPresented: $showLibrary) {
             SERLibraryView()
+        }
+        .onChange(of: camera.isRecording) { _, recording in
+            if recording { showHistogram = false }
         }
         .onChange(of: camera.lastSERFileName) { _, name in
             guard name != nil else { return }
@@ -117,11 +121,11 @@ struct ContentView: View {
                 }
 
                 Button {
-                    camera.showHistogram.toggle()
+                    showHistogram.toggle()
                 } label: {
                     Image(systemName: "chart.bar.xaxis")
                         .font(.title3)
-                        .foregroundStyle(camera.showHistogram ? .yellow : .white)
+                        .foregroundStyle(showHistogram ? .yellow : .white)
                         .frame(width: 36, height: 36)
                 }
                 .padding(.leading, 4)

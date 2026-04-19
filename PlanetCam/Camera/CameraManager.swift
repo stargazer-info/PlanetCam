@@ -45,7 +45,6 @@ class CameraManager {
 
     // MARK: ヒストグラム
     var histogramBins: [Int] = Array(repeating: 0, count: 256)
-    var showHistogram = false
 
     var remainingDurationText: String {
         let remaining = max(0, targetDuration - recordingDuration)
@@ -76,7 +75,6 @@ class CameraManager {
             guard let self else { return }
             isRecording = true
             recordingDuration = 0
-            showHistogram = false
         }
         recording.onTick = { [weak self] in
             guard let self else { return }

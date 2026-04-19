@@ -151,6 +151,8 @@ struct ContentView: View {
             .padding(.vertical, 6)
             .background(.black.opacity(0.45))
             .clipShape(Capsule())
+            .disabled(camera.isRecording)
+            .opacity(camera.isRecording ? 0.4 : 1.0)
 
             Spacer()
 
@@ -161,6 +163,8 @@ struct ContentView: View {
                 displayValue: durationLabel(camera.targetDuration),
                 color: .red
             )
+            .disabled(camera.isRecording)
+            .opacity(camera.isRecording ? 0.4 : 1.0)
             .frame(width: 300)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
@@ -213,7 +217,7 @@ struct ContentView: View {
     private var bottomBar: some View {
         HStack(spacing: 16) {
             if showControls {
-                ControlPanelView(exposure: camera.exposure)
+                ControlPanelView(exposure: camera.exposure, isRecording: camera.isRecording)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else {
                 Spacer()

@@ -8,6 +8,7 @@ import SwiftUI
 /// ISO / シャッタースピードの手動コントロールパネル
 struct ControlPanelView: View {
     @Bindable var exposure: CameraExposureController
+    var isRecording: Bool = false
 
     var body: some View {
         HStack(spacing: 24) {
@@ -30,6 +31,8 @@ struct ControlPanelView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+        .disabled(isRecording)
+        .opacity(isRecording ? 0.4 : 1.0)
     }
 
     // MARK: - ISO ステップバインディング（100, 200, 400, 800, ... 倍数ステップ）

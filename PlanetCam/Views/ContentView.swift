@@ -49,6 +49,16 @@ struct ContentView: View {
                 voiceIndicator
             }
 
+            // ヒストグラム（録画中・非表示時は除く）
+            if camera.showHistogram && !camera.isRecording {
+                HistogramView(bins: camera.histogramBins)
+                    .frame(width: 160, height: 60)
+                    .padding(.leading, 16)
+                    .padding(.bottom, 100)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .allowsHitTesting(false)
+            }
+
             // 保存完了バナー
             if let name = camera.lastSERFileName {
                 savedBanner(name: name)
@@ -95,7 +105,7 @@ struct ContentView: View {
 
     private var topBar: some View {
         HStack(spacing: 12) {
-            // ライブラリボタン（録画中は非表示）
+            // ライブラリボタン・ヒストグラムトグル（録画中は非表示）
             if !camera.isRecording {
                 Button {
                     showLibrary = true
@@ -103,6 +113,15 @@ struct ContentView: View {
                     Image(systemName: "film.stack")
                         .font(.title3)
                         .foregroundStyle(.white)
+                        .frame(width: 36, height: 36)
+                }
+
+                Button {
+                    camera.showHistogram.toggle()
+                } label: {
+                    Image(systemName: "chart.bar.xaxis")
+                        .font(.title3)
+                        .foregroundStyle(camera.showHistogram ? .yellow : .white)
                         .frame(width: 36, height: 36)
                 }
                 .padding(.leading, 4)

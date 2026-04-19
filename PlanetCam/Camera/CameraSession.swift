@@ -32,6 +32,11 @@ final class CameraSession: NSObject {
     nonisolated(unsafe) var captureAudioHandler: ((CMSampleBuffer) -> Void)?
     nonisolated(unsafe) private(set) var currentFPS: Int32 = 60
 
+    // MARK: - ヒストグラム用 AsyncStream
+    nonisolated let histogramStream: AsyncStream<[Int]>
+    nonisolated(unsafe) private var histogramContinuation: AsyncStream<[Int]>.Continuation?
+    nonisolated(unsafe) private var histogramFrameCounter = 0
+
     // MARK: - コールバック（@MainActor 側への通知）
 
     /// セッション設定完了時。引数のデバイスで isoRange / maxZoom / videoDevice を更新する
@@ -42,7 +47,10 @@ final class CameraSession: NSObject {
     // MARK: - Init
 
     nonisolated override init() {
+        var cont: AsyncStream<[Int]>.Continuation?
+        histogramStream = AsyncStream { cont = $0 }
         super.init()
+        histogramContinuation = cont
     }
 
     // MARK: - セッション設定
@@ -204,6 +212,35 @@ final class CameraSession: NSObject {
         } catch {}
     }
 
+    /// BGRA ピクセルバッファから輝度ヒストグラム（256 bin）を計算する。
+    /// stride=4 でサンプリングして負荷を軽減。
+    nonisolated private func computeLuminanceHistogram(pixelBuffer: CVPixelBuffer, roi: CGRect?) -> [Int] {
+        var bins = [Int](repeating: 0, count: 256)
+        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return bins }
+        let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+        let fullW = CVPixelBufferGetWidth(pixelBuffer)
+        let fullH = CVPixelBufferGetHeight(pixelBuffer)
+        let startX = roi.map { Int($0.origin.x) } ?? 0
+        let startY = roi.map { Int($0.origin.y) } ?? 0
+        let w = roi.map { Int($0.width) } ?? fullW
+        let h = roi.map { Int($0.height) } ?? fullH
+        let bytes = base.assumingMemoryBound(to: UInt8.self)
+        let step = 4
+        for row in stride(from: 0, to: h, by: step) {
+            for col in stride(from: 0, to: w, by: step) {
+                let offset = (startY + row) * bytesPerRow + (startX + col) * 4
+                let b = Float(bytes[offset])
+                let g = Float(bytes[offset + 1])
+                let r = Float(bytes[offset + 2])
+                let luma = Int(0.114 * b + 0.587 * g + 0.299 * r)
+                bins[min(luma, 255)] += 1
+            }
+        }
+        return bins
+    }
+
     /// SS から適切な fps を決定する
     nonisolated private func targetFPS(for shutterSpeed: Double) -> CMTimeScale {
         if shutterSpeed > 1.0 / 30.0 { return 15 }
@@ -239,6 +276,14 @@ extension CameraSession: AVCaptureVideoDataOutputSampleBufferDelegate,
             }() : nil
 
             captureRecording?.handleVideoFrame(pixelBuffer, presentationTime: pts, roi: roi)
+
+            // 録画中以外で30フレームに1回ヒストグラムを計算
+            histogramFrameCounter += 1
+            if histogramFrameCounter >= 30, captureRecording?.isCapturingToSER != true {
+                histogramFrameCounter = 0
+                let bins = computeLuminanceHistogram(pixelBuffer: pixelBuffer, roi: roi)
+                histogramContinuation?.yield(bins)
+            }
         } else {
             captureAudioHandler?(sampleBuffer)
         }

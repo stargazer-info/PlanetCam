@@ -13,6 +13,7 @@ struct ContentView: View {
     @State private var showControls = true
     @State private var baseZoom: CGFloat = 2.0
     @State private var showLibrary = false
+    @State private var showHistogram = false
 
     var body: some View {
         ZStack {
@@ -49,6 +50,16 @@ struct ContentView: View {
                 voiceIndicator
             }
 
+            // ヒストグラム（録画中・非表示時は除く）
+            if showHistogram && !camera.isRecording {
+                HistogramView(bins: camera.histogramBins)
+                    .frame(width: 160, height: 60)
+                    .padding(.leading, 16)
+                    .padding(.bottom, 100)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .allowsHitTesting(false)
+            }
+
             // 保存完了バナー
             if let name = camera.lastSERFileName {
                 savedBanner(name: name)
@@ -63,6 +74,9 @@ struct ContentView: View {
         .statusBarHidden(true)
         .sheet(isPresented: $showLibrary) {
             SERLibraryView()
+        }
+        .onChange(of: camera.isRecording) { _, recording in
+            if recording { showHistogram = false }
         }
         .onChange(of: camera.lastSERFileName) { _, name in
             guard name != nil else { return }
@@ -95,7 +109,7 @@ struct ContentView: View {
 
     private var topBar: some View {
         HStack(spacing: 12) {
-            // ライブラリボタン（録画中は非表示）
+            // ライブラリボタン・ヒストグラムトグル（録画中は非表示）
             if !camera.isRecording {
                 Button {
                     showLibrary = true
@@ -103,6 +117,15 @@ struct ContentView: View {
                     Image(systemName: "film.stack")
                         .font(.title3)
                         .foregroundStyle(.white)
+                        .frame(width: 36, height: 36)
+                }
+
+                Button {
+                    showHistogram.toggle()
+                } label: {
+                    Image(systemName: "chart.bar.xaxis")
+                        .font(.title3)
+                        .foregroundStyle(showHistogram ? .yellow : .white)
                         .frame(width: 36, height: 36)
                 }
                 .padding(.leading, 4)
@@ -132,6 +155,8 @@ struct ContentView: View {
             .padding(.vertical, 6)
             .background(.black.opacity(0.45))
             .clipShape(Capsule())
+            .disabled(camera.isRecording)
+            .opacity(camera.isRecording ? 0.4 : 1.0)
 
             Spacer()
 
@@ -142,6 +167,8 @@ struct ContentView: View {
                 displayValue: durationLabel(camera.targetDuration),
                 color: .red
             )
+            .disabled(camera.isRecording)
+            .opacity(camera.isRecording ? 0.4 : 1.0)
             .frame(width: 300)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
@@ -194,7 +221,7 @@ struct ContentView: View {
     private var bottomBar: some View {
         HStack(spacing: 16) {
             if showControls {
-                ControlPanelView(exposure: camera.exposure)
+                ControlPanelView(exposure: camera.exposure, isRecording: camera.isRecording)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else {
                 Spacer()

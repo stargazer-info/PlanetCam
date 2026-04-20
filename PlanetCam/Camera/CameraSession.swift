@@ -116,8 +116,8 @@ final class CameraSession: NSObject {
         // ① commitConfiguration — startRunning より必ず先
         session.commitConfiguration()
 
-        // ② 60fps フォーマット設定（セッション設定ブロック外で lockForConfiguration を使う）
-        configure60fps(for: device)
+        // ② 高解像度フォーマット設定（セッション設定ブロック外で lockForConfiguration を使う）
+        configureHighResFormat(for: device)
 
         // ③ startRunning — commitConfiguration の後
         session.startRunning()
@@ -176,28 +176,33 @@ final class CameraSession: NSObject {
 
     // MARK: - Private
 
-    private func configure60fps(for device: AVCaptureDevice) {
-        var bestFormat: AVCaptureDevice.Format?
-        var bestFPS: Double = 0
+    private func configureHighResFormat(for device: AVCaptureDevice) {
+        typealias Candidate = (format: AVCaptureDevice.Format, width: Int, maxFPS: Double)
+
+        var best60: Candidate?
+        var best30: Candidate?
 
         for fmt in device.formats {
-            let dims = CMVideoFormatDescriptionGetDimensions(fmt.formatDescription)
-            guard dims.width == 1920, dims.height == 1080 else { continue }
-            for range in fmt.videoSupportedFrameRateRanges where range.maxFrameRate >= 60 {
-                if range.maxFrameRate > bestFPS {
-                    bestFPS = range.maxFrameRate
-                    bestFormat = fmt
-                }
+            let dims   = CMVideoFormatDescriptionGetDimensions(fmt.formatDescription)
+            let maxFPS = fmt.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0
+            let w      = Int(dims.width)
+
+            if maxFPS >= 60 {
+                if best60 == nil || w > best60!.width { best60 = (fmt, w, maxFPS) }
+            } else if maxFPS >= 30 {
+                if best30 == nil || w > best30!.width { best30 = (fmt, w, maxFPS) }
             }
         }
 
-        guard let format = bestFormat else { return }
+        guard let candidate = best60 ?? best30 else { return }
         do {
             try device.lockForConfiguration()
-            device.activeFormat = format
-            let t = CMTimeMake(value: 1, timescale: 60)
+            device.activeFormat = candidate.format
+            let fps: CMTimeScale = candidate.maxFPS >= 60 ? 60 : 30
+            let t = CMTimeMake(value: 1, timescale: fps)
             device.activeVideoMinFrameDuration = t
             device.activeVideoMaxFrameDuration = t
+            currentFPS = fps
             device.unlockForConfiguration()
         } catch {}
     }

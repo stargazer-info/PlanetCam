@@ -46,6 +46,9 @@ class CameraManager {
     // MARK: ヒストグラム
     var histogramBins: [Int] = Array(repeating: 0, count: 256)
 
+    // MARK: キャプチャ解像度（セッション起動後に確定）
+    var captureSize: CGSize = .zero
+
     var remainingDurationText: String {
         let remaining = max(0, targetDuration - recordingDuration)
         let m = Int(remaining) / 60
@@ -97,6 +100,8 @@ class CameraManager {
             isSessionRunning = true
             exposure.isoRange = device.activeFormat.minISO...device.activeFormat.maxISO
             zoom.maxZoom = min(device.activeFormat.videoMaxZoomFactor, 10)
+            let dims = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
+            captureSize = CGSize(width: CGFloat(dims.width), height: CGFloat(dims.height))
             scheduleApplyExposure()
             scheduleApplyWhiteBalance()
         }

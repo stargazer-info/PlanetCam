@@ -140,11 +140,18 @@ struct ContentView: View {
                     baseZoom = camera.zoom.zoomFactor
                 }
 
-                Text(String(format: "%.1fx", camera.zoom.zoomFactor))
-                    .font(.system(.callout, design: .monospaced, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(minWidth: 52)
-                    .contentTransition(.numericText())
+                VStack(spacing: 1) {
+                    Text(String(format: "%.1fx", camera.zoom.zoomFactor))
+                        .font(.system(.callout, design: .monospaced, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .contentTransition(.numericText())
+                    if camera.captureSize != .zero {
+                        Text(effectiveResolutionLabel)
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(.gray)
+                    }
+                }
+                .frame(minWidth: 52)
 
                 zoomButton(icon: "plus.circle.fill") {
                     camera.zoom.zoomIn()
@@ -205,6 +212,13 @@ struct ContentView: View {
                 camera.targetDuration = steps[idx]
             }
         )
+    }
+
+    private var effectiveResolutionLabel: String {
+        let z = camera.zoom.zoomFactor
+        let w = Int((camera.captureSize.width  / z).rounded())
+        let h = Int((camera.captureSize.height / z).rounded())
+        return "\(w)×\(h)"
     }
 
     private func zoomButton(icon: String, action: @escaping () -> Void) -> some View {

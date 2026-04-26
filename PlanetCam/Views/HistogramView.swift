@@ -26,5 +26,6 @@ struct HistogramView: View {
         }
         .background(.black.opacity(0.3))
         .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white.opacity(0.35), lineWidth: 0.5))
     }
 }

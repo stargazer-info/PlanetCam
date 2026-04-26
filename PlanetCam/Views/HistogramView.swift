@@ -14,9 +14,10 @@ struct HistogramView: View {
         Canvas { ctx, size in
             let maxVal = bins.max() ?? 1
             guard maxVal > 0 else { return }
+            let logMax = maxVal > 1 ? log(CGFloat(maxVal)) : 1
             let barWidth = size.width / CGFloat(bins.count)
             for (i, count) in bins.enumerated() {
-                let height = CGFloat(count) / CGFloat(maxVal) * size.height
+                let height = count > 0 ? log(CGFloat(count)) / logMax * size.height : 0
                 let x = CGFloat(i) * barWidth
                 let rect = CGRect(x: x, y: size.height - height,
                                   width: max(barWidth - 0.5, 0.5), height: height)

@@ -104,6 +104,19 @@ final class CameraRecordingController {
         roi: CGRect?
     ) {
         guard isCapturingToSER, let writer = serWriter else { return }
-        writer.writeFrame(pixelBuffer, presentationTime: presentationTime, roi: roi)
+        guard writer.writeFrame(pixelBuffer, presentationTime: presentationTime, roi: roi) else {
+            // 書き込み失敗（ストレージ不足）→ 録画を安全停止
+            isCapturingToSER = false
+            serWriter = nil
+            let url = writer.finish()
+            let name = url?.lastPathComponent
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                recordingTask?.cancel()
+                recordingTask = nil
+                onStopped?(name)
+            }
+            return
+        }
     }
 }

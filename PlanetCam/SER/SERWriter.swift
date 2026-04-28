@@ -74,7 +74,8 @@ final class SERWriter {
     /// フレームを SER 形式で書き込む。
     /// roi を指定するとその矩形領域だけをクロップして書き込む（ズームROI録画用）。
     /// captureOutput コールバック（バックグラウンドキュー）から呼ぶこと。
-    nonisolated func writeFrame(_ pixelBuffer: CVPixelBuffer, presentationTime: CMTime, roi: CGRect? = nil) {
+    @discardableResult
+    nonisolated func writeFrame(_ pixelBuffer: CVPixelBuffer, presentationTime: CMTime, roi: CGRect? = nil) -> Bool {
         let fullW = CVPixelBufferGetWidth(pixelBuffer)
         let fullH = CVPixelBufferGetHeight(pixelBuffer)
 
@@ -100,18 +101,22 @@ final class SERWriter {
             bgrBuffer = UnsafeMutablePointer<UInt8>.allocate(capacity: needed)
             bgrBufferSize = needed
             timestamps.reserveCapacity(3_600) // 60fps × 60s 分
-            fileHandle?.write(makeHeader(startDate: Date()))
+            do {
+                try fileHandle?.write(contentsOf: makeHeader(startDate: Date()))
+            } catch {
+                return false
+            }
             headerWritten = true
         }
 
-        guard let fh = fileHandle, let buf = bgrBuffer else { return }
+        guard let fh = fileHandle, let buf = bgrBuffer else { return false }
 
         // BGRA ピクセルバッファを BGR に変換（ROI 範囲のみ）
         // vImageConvert_BGRA8888toBGR888 は SIMD 最適化済みで手動ループより大幅に高速
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
 
-        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return }
+        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return false }
         let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
 
         // ROI の先頭アドレスを srcBuffer の data として渡す。
@@ -134,13 +139,18 @@ final class SERWriter {
         vImageConvert_RGBA8888toRGB888(&srcBuffer, &dstBuffer, 0)
 
         // コピーなしで書き込み
-        fh.write(Data(bytesNoCopy: buf, count: bgrBufferSize, deallocator: .none))
+        do {
+            try fh.write(contentsOf: Data(bytesNoCopy: buf, count: bgrBufferSize, deallocator: .none))
+        } catch {
+            return false
+        }
 
         // タイムスタンプ記録（SER エポック基準の 100 ns 単位）
         let ticks = UInt64(max(0, CMTimeGetSeconds(presentationTime)) * 10_000_000)
                   + Self.unixToSEREpoch
         timestamps.append(ticks)
         frameCount += 1
+        return true
     }
 
     /// 録画を終了する。トレーラーを書き込み、ヘッダのフレーム数を更新してファイルを閉じる。
@@ -155,13 +165,13 @@ final class SERWriter {
 
         // トレーラー: 各フレームのタイムスタンプ（8 バイト × フレーム数）
         for var ts in timestamps {
-            fh.write(Data(bytes: &ts, count: 8))
+            try? fh.write(contentsOf: Data(bytes: &ts, count: 8))
         }
 
         // ヘッダのフレームカウント（オフセット 38）をパッチ
-        fh.seek(toFileOffset: 38)
+        try? fh.seek(toOffset: 38)
         var count = frameCount
-        fh.write(Data(bytes: &count, count: 4))
+        try? fh.write(contentsOf: Data(bytes: &count, count: 4))
 
         try? fh.close()
         fileHandle = nil
